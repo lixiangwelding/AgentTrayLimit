@@ -1,12 +1,13 @@
 package main
 
 import (
-	"bytes"
-	"encoding/binary"
+	_ "embed"
+
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"time"
 
@@ -14,34 +15,18 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// A small, two-bar pause symbol stays legible in the notification area.
+//go:generate go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -ico assets/gauge.ico -o icon_windows_amd64.syso
+//go:embed assets/gauge.ico
+var gaugeIcon []byte
+
+//go:embed assets/idle.ico
+var idleIcon []byte
+
 func icon(active bool) []byte {
-	var b bytes.Buffer
-	put := func(v any) { binary.Write(&b, binary.LittleEndian, v) }
-	put([]uint16{0, 1, 1})
-	b.Write([]byte{16, 16, 0, 0})
-	put([]uint16{1, 32})
-	put([]uint32{1128, 22})
-	put([]uint32{40, 16, 32})
-	put([]uint16{1, 32})
-	put(make([]uint32, 6))
-	for y := 0; y < 16; y++ {
-		for x := 0; x < 16; x++ {
-			color := []byte{115, 96, 78, 255}
-			if active {
-				color = []byte{105, 127, 0, 255}
-			}
-			if y >= 4 && y <= 11 && (x == 5 || x == 6 || x == 9 || x == 10) {
-				color = []byte{255, 255, 255, 255}
-			}
-			if (x == 0 || x == 15) && (y == 0 || y == 15) {
-				color = []byte{0, 0, 0, 0}
-			}
-			b.Write(color)
-		}
+	if active {
+		return gaugeIcon
 	}
-	b.Write(make([]byte, 64))
-	return b.Bytes()
+	return idleIcon
 }
 func notice(message string, flags uint32) int32 {
 	title, _ := windows.UTF16PtrFromString("AgentTrayLimit")
@@ -54,17 +39,9 @@ func configPath() (string, error) {
 	return filepath.Join(p, "AgentTrayLimit", "settings.json"), e
 }
 
-var cpuSteps = []int{10, 20, 35, 50, 75}
+var cpuSteps = []int{10, 20, 35, 50, 75, 100}
 var memSteps = []int{0, 4, 8, 12, 16, 24, 32, 48, 64}
 
-func listed(n int, values []int) bool {
-	for _, v := range values {
-		if n == v {
-			return true
-		}
-	}
-	return false
-}
 func preferences() quota {
 	q := quota{20, 0}
 	p, e := configPath()
@@ -76,7 +53,7 @@ func preferences() quota {
 		return q
 	}
 	var s quota
-	if json.Unmarshal(data, &s) == nil && listed(s.CPU, cpuSteps) && listed(s.MemoryGiB, memSteps) {
+	if json.Unmarshal(data, &s) == nil && s.validate() == nil {
 		return s
 	}
 	return q
@@ -101,7 +78,7 @@ func save(q quota) error {
 
 type choice struct {
 	kind  string
-	value int
+	value float64
 	item  *systray.MenuItem
 }
 
@@ -109,6 +86,7 @@ func tray(j *job) {
 	q := preferences()
 	systray.SetIcon(icon(false))
 	systray.SetTooltip("AgentTrayLimit · 普通模式")
+	openPanel := systray.AddMenuItem("打开资源面板", "查看用量、进程和识别依据")
 	toggle := systray.AddMenuItemCheckbox("游戏模式", "整组 Agent 共用配额", false)
 	status := systray.AddMenuItem("普通模式 · 限制已关闭", "")
 	status.Disable()
@@ -118,7 +96,7 @@ func tray(j *job) {
 	choices := make(chan choice)
 	var options []choice
 	add := func(parent *systray.MenuItem, kind string, v int, label string) {
-		c := choice{kind, v, parent.AddSubMenuItemCheckbox(label, "", false)}
+		c := choice{kind, float64(v), parent.AddSubMenuItemCheckbox(label, "", false)}
 		options = append(options, c)
 		go func() {
 			for range c.item.ClickedCh {
@@ -137,12 +115,15 @@ func tray(j *job) {
 		add(mem, "memory", v, label)
 	}
 	systray.AddSeparator()
+	editCPU := cpu.AddSubMenuItem("自定义…", "输入 CPU 百分比")
+	editMemory := mem.AddSubMenuItem("自定义…", "输入内存 GiB")
+	edit := ""
 	quit := systray.AddMenuItem("退出并解除限制", "")
 	labels := func() {
-		cpu.SetTitle(fmt.Sprintf("共享 CPU　%d%%", q.CPU))
+		cpu.SetTitle(fmt.Sprintf("共享 CPU　%g%%", q.CPU))
 		label := "不限"
 		if q.MemoryGiB != 0 {
-			label = fmt.Sprintf("%d GiB", q.MemoryGiB)
+			label = fmt.Sprintf("%g GiB", q.MemoryGiB)
 		}
 		mem.SetTitle("共享内存　" + label)
 		for _, c := range options {
@@ -155,107 +136,191 @@ func tray(j *job) {
 		}
 	}
 	labels()
-	var active bool
-	var tick *time.Ticker
+	m := monitor{view: view{Quota: q}}
+	var ticker *time.Ticker
 	var ticks <-chan time.Time
-	scan := func() {
-		all, e := snapshot()
-		if e != nil {
-			status.SetTitle("扫描失败 · " + e.Error())
+	var panel *exec.Cmd
+	events := make(chan request)
+	ended := make(chan error, 1)
+	listener, err := serveLocal(events)
+	if err != nil {
+		notice("AI 接口不可用 · "+err.Error(), 48)
+	} else {
+		defer listener.Close()
+	}
+	schedule := func() {
+		if ticker != nil {
+			ticker.Stop()
+		}
+		ticks = nil
+		interval := 4 * time.Second
+		if panel != nil {
+			interval = 2 * time.Second
+		} else if !m.Active {
 			return
 		}
-		var ok, failed int
-		var first string
-		for _, p := range targets(all, uint32(os.Getpid())) {
-			e := j.attach(p)
-			if e != nil {
-				failed++
-				if first == "" {
-					first = p.name + " · " + e.Error()
+		ticker = time.NewTicker(interval)
+		ticks = ticker.C
+	}
+	refresh := func() {
+		m.sample(j)
+		total, managed := 0, 0
+		for _, g := range m.Groups {
+			total += len(g.Processes)
+			managed += g.Managed
+		}
+		label := fmt.Sprintf("观察中 · %d 个进程", total)
+		if m.Active {
+			label = fmt.Sprintf("已限速 %d / %d 个进程", managed, total)
+		}
+		if m.Problem != "" {
+			label = "扫描失败 · " + m.Problem
+		}
+		status.SetTitle(label)
+		systray.SetTooltip("AgentTrayLimit · " + label)
+	}
+	change := func(c command) error {
+		switch c.Action {
+		case "on", "off":
+			want := c.Action == "on"
+			if want == m.Active {
+				return nil
+			}
+			if want {
+				if e := j.apply(q); e != nil {
+					return errors.Join(e, j.clear())
 				}
+				toggle.Check()
 			} else {
-				ok++
+				if e := j.clear(); e != nil {
+					return e
+				}
+				toggle.Uncheck()
 			}
-		}
-		s := fmt.Sprintf("已纳入 %d 个进程", ok)
-		if failed > 0 {
-			s += fmt.Sprintf(" · %d 个未纳入", failed)
-		}
-		status.SetTitle(s)
-		systray.SetTooltip("AgentTrayLimit · " + s + " " + first)
-	}
-	stop := func() bool {
-		if e := j.clear(); e != nil {
-			notice("解除限制失败，可再次重试。\n"+e.Error(), 16)
-			return false
-		}
-		active = false
-		if tick != nil {
-			tick.Stop()
-			ticks = nil
-		}
-		toggle.Uncheck()
-		systray.SetIcon(icon(false))
-		status.SetTitle("普通模式 · 限制已关闭")
-		systray.SetTooltip("AgentTrayLimit · 普通模式")
-		return true
-	}
-	for {
-		select {
-		case <-toggle.ClickedCh:
-			if active {
-				stop()
-				continue
-			}
-			if e := j.apply(q); e != nil {
-				notice(errors.Join(e, j.clear()).Error(), 16)
-				continue
-			}
-			active = true
-			toggle.Check()
-			systray.SetIcon(icon(true))
-			scan()
-			tick = time.NewTicker(4 * time.Second)
-			ticks = tick.C
-		case c := <-choices:
+			m.Active = want
+			systray.SetIcon(icon(want))
+			refresh()
+			schedule()
+		case "cpu", "memory", "memory-auto":
 			next := q
-			if c.kind == "cpu" {
-				next.CPU = c.value
+			if c.Action == "cpu" {
+				next.CPU = c.Value
 			} else {
-				next.MemoryGiB = c.value
+				next.MemoryGiB = c.Value
+			}
+			if e := next.validate(); e != nil {
+				return e
 			}
 			if next == q {
-				continue
+				return nil
 			}
-			if next.MemoryGiB != 0 && next.MemoryGiB != q.MemoryGiB && notice("整组进程共用此提交内存额度。额度用尽可能导致构建失败或 Agent 退出。应用这个设置？", 0x34) != 6 {
-				continue
+			if c.Action != "memory-auto" && next.MemoryGiB != 0 && next.MemoryGiB != q.MemoryGiB && notice("提交内存用尽可能导致应用退出。应用新的整组上限？", 0x34) != 6 {
+				return nil
 			}
-			if active {
+			if m.Active {
 				if e := j.apply(next); e != nil {
-					rollback := j.apply(q)
-					if rollback != nil {
-						stop()
-					}
-					notice(errors.Join(e, rollback).Error(), 16)
-					continue
+					return errors.Join(e, j.apply(q))
 				}
 			}
 			q = next
+			m.Quota = q
 			labels()
-			if e := save(q); e != nil {
-				notice("设置仅在本次生效。\n"+e.Error(), 48)
+			return save(q)
+		case "inspect":
+			if time.Since(m.last) > time.Second {
+				refresh()
 			}
+		case "state":
+		default:
+			return errors.New("未知操作")
+		}
+		return nil
+	}
+	start := func() {
+		if panel != nil {
+			focusPanel(panel.Process.Pid)
+			return
+		}
+		refresh()
+		var err error
+		panel, err = launchPanel(events, ended)
+		if err != nil {
+			notice(err.Error(), 16)
+			return
+		}
+
+		schedule()
+	}
+	if len(os.Args) > 1 && os.Args[1] == "--open" {
+		start()
+	}
+	for {
+		select {
+		case <-editCPU.ClickedCh:
+			edit = "cpu"
+			start()
+		case <-editMemory.ClickedCh:
+			edit = "memory"
+			start()
+		case <-openPanel.ClickedCh:
+			start()
+		case err := <-ended:
+			panel = nil
+
+			schedule()
+			if err != nil {
+				notice("资源面板启动或通信失败。请检查 Microsoft Edge WebView2 Runtime。\n"+err.Error(), 16)
+			}
+		case req := <-events:
+			e := change(req.command)
+			r := reply{Data: m.view}
+			if req.Action == "state" {
+				r.Edit = edit
+				edit = ""
+			}
+			if e != nil {
+				r.Error = e.Error()
+			}
+			req.answer <- r
 		case <-ticks:
-			scan()
-		case <-quit.ClickedCh:
-			if stop() {
-				systray.Quit()
-				return
+			refresh()
+		case <-toggle.ClickedCh:
+			action := "on"
+			if m.Active {
+				action = "off"
 			}
+			if e := change(command{Action: action}); e != nil {
+				notice(e.Error(), 16)
+			}
+		case c := <-choices:
+			if e := change(command{c.kind, c.value}); e != nil {
+				notice(e.Error(), 16)
+			}
+		case <-quit.ClickedCh:
+			if e := j.clear(); e != nil {
+				notice(e.Error(), 16)
+				continue
+			}
+			if panel != nil {
+				panel.Process.Kill()
+			}
+			systray.Quit()
+			return
 		}
 	}
 }
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--mcp" {
+		if e := runMCP(); e != nil {
+			fmt.Fprintln(os.Stderr, e)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "--panel-child" {
+		runPanel()
+		return
+	}
 	name, _ := windows.UTF16PtrFromString("Local\\AgentTrayLimit.Instance.v1")
 	mutex, e := windows.CreateMutex(nil, false, name)
 	if mutex != 0 {

@@ -1,0 +1,774 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
+    />
+    <title>AgentTrayLimit · 资源面板</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #1d2d31;
+        --muted: #5c6c70;
+        --line: #d4ddda;
+        --green: #126b58;
+        font:
+          14px/1.5 "Segoe UI",
+          "Microsoft YaHei UI",
+          sans-serif;
+        color: var(--ink);
+        background: #f1f4f1;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+      }
+      header {
+        height: 58px;
+        border-bottom: 1px solid var(--line);
+        background: #fafbf8;
+        display: flex;
+        align-items: center;
+        padding: 0 clamp(18px, 4vw, 56px);
+        gap: 12px;
+      }
+      .logo {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        background: #184b41;
+        display: grid;
+        place-items: center;
+        color: #c0f3ce;
+        font: 700 16px monospace;
+      }
+      header b {
+        font:
+          650 18px "Segoe UI",
+          sans-serif;
+        letter-spacing: -0.7px;
+      }
+      .live {
+        margin-left: auto;
+        font:
+          12px "Segoe UI",
+          sans-serif;
+        color: var(--muted);
+      }
+      .dot {
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #319977;
+        margin-right: 7px;
+      }
+      main {
+        max-width: 1210px;
+        margin: auto;
+        padding: 22px clamp(18px, 4vw, 56px) 30px;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 28px;
+        letter-spacing: -1px;
+      }
+      h2 {
+        font-size: 16px;
+        font-weight: 650;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 225px;
+        gap: 16px;
+        margin-top: 15px;
+      }
+      .chart {
+        background: #193435;
+        color: #edf8ef;
+        border-radius: 15px;
+        padding: 19px 22px 12px;
+      }
+      .top,
+      .row,
+      .metric,
+      .rhead {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .chart .top span {
+        font-size: 11px;
+        color: #b7ceca;
+      }
+      .metrics {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 23px;
+        margin-top: 16px;
+      }
+      .metrics > div + div {
+        border-left: 1px solid #395352;
+        padding-left: 22px;
+      }
+      .label {
+        font-size: 12px;
+        color: #c3d3cd;
+      }
+      .label i {
+        display: inline-block;
+        width: 9px;
+        height: 3px;
+        vertical-align: middle;
+        margin-right: 7px;
+        background: var(--color);
+      }
+      .num {
+        font:
+          500 clamp(26px, 3.3vw, 44px) / 1.18 "Segoe UI",
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -1.8px;
+      }
+      .unit {
+        font-size: 14px;
+        color: #b9cdc7;
+        margin-left: 4px;
+      }
+      canvas {
+        width: 100%;
+        height: 62px;
+        display: block;
+        margin-top: 5px;
+      }
+      .scale {
+        display: flex;
+        justify-content: space-between;
+        color: #b7ceca;
+        font-size: 10px;
+        margin-top: 4px;
+      }
+      .card,
+      .apps {
+        background: #fcfdfb;
+        border: 1px solid var(--line);
+        border-radius: 15px;
+      }
+      .card {
+        padding: 19px;
+      }
+      .mode {
+        width: 40px;
+        height: 23px;
+        border: 0;
+        border-radius: 20px;
+        background: #a3b0aa;
+        padding: 3px;
+        cursor: pointer;
+      }
+      .mode:before {
+        content: "";
+        display: block;
+        width: 17px;
+        height: 17px;
+        border-radius: 50%;
+        background: white;
+      }
+      .mode[aria-checked="true"] {
+        background: #14765f;
+      }
+      .mode[aria-checked="true"]:before {
+        transform: translateX(17px);
+      }
+      .hint {
+        font-size: 12px;
+        color: var(--muted);
+        margin: 6px 0 15px;
+      }
+      .field {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        border-top: 1px solid #e5ebe5;
+        padding: 10px 0;
+        font-size: 12px;
+      }
+      select {
+        font:
+          600 13px "Segoe UI",
+          sans-serif;
+        padding: 3px;
+        color: var(--ink);
+        border: 0;
+        background: #edf2ec;
+        border-radius: 5px;
+      }
+      .apps {
+        margin-top: 16px;
+        overflow: hidden;
+      }
+      .rhead {
+        padding: 14px 19px;
+      }
+      .rhead small {
+        color: var(--muted);
+      }
+      .cols,
+      summary {
+        display: grid;
+        grid-template-columns: minmax(145px, 1.7fr) 1fr 0.8fr 0.9fr 1.15fr 14px;
+        align-items: center;
+        gap: 8px;
+      }
+      .cols {
+        padding: 8px 19px;
+        background: #f1f5f0;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      summary {
+        padding: 11px 19px;
+        cursor: pointer;
+        list-style: none;
+        font-size: 13px;
+        border-top: 1px solid #e6ebe6;
+        font-variant-numeric: tabular-nums;
+      }
+      summary:hover {
+        background: #f5f8f3;
+      }
+      summary:after {
+        content: "›";
+        color: #778782;
+      }
+      details[open] > summary:after {
+        transform: rotate(90deg);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 650;
+      }
+      .badge {
+        width: 29px;
+        height: 29px;
+        display: grid;
+        place-items: center;
+        border-radius: 8px;
+        font:
+          bold 15px Consolas,
+          monospace;
+      }
+      .tag {
+        width: max-content;
+        background: #edf2ed;
+        color: #456052;
+        border-radius: 6px;
+        padding: 2px 7px;
+        font-size: 11px;
+      }
+      .sub {
+        padding: 6px 16px 10px;
+        max-height: 225px;
+        overflow: auto;
+        background: #f5f8f4;
+      }
+      .proc {
+        display: grid;
+        grid-template-columns: minmax(160px, 1.1fr) minmax(150px, 1fr) minmax(
+            78px,
+            0.6fr
+          );
+        gap: 6px;
+        border-bottom: 1px solid var(--line);
+        padding: 6px 0;
+        font-size: 12px;
+        overflow-wrap: anywhere;
+      }
+      .proc small {
+        color: var(--muted);
+      }
+      .empty,
+      #error {
+        padding: 12px 18px;
+      }
+      .empty {
+        color: var(--muted);
+      }
+      #error {
+        color: #934523;
+        background: #fff0dd;
+        border-radius: 8px;
+        margin-top: 10px;
+      }
+      button:focus-visible,
+      select:focus-visible,
+      summary:focus-visible {
+        outline: 2px solid #ec9352;
+        outline-offset: 2px;
+      }
+      #unknown {
+        margin: 10px 0;
+      }
+      #unknown summary {
+        display: block;
+      }
+      .headerline {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+      }
+      .headerline time {
+        font: 12px Consolas;
+        color: var(--muted);
+      }
+      @media (max-width: 730px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+        .card {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 6px 15px;
+        }
+        .card .hint {
+          margin: 0;
+        }
+        .cols,
+        summary {
+          grid-template-columns: minmax(
+              110px,
+              1.25fr
+            ) 0.6fr 0.6fr 0.8fr 0.85fr 8px;
+        }
+        .proc {
+          grid-template-columns: 1fr;
+        }
+        .metrics {
+          gap: 10px;
+        }
+        .chart {
+          padding: 15px;
+        }
+      }
+      @media (max-height: 680px) {
+        header {
+          height: 43px;
+        }
+        main {
+          padding-top: 10px;
+        }
+        .grid,
+        .apps {
+          margin-top: 9px;
+        }
+        .chart,
+        .card {
+          padding: 13px 15px;
+        }
+        .metrics {
+          margin-top: 6px;
+        }
+        canvas {
+          height: 46px;
+        }
+        .rhead {
+          padding: 8px 17px;
+        }
+        summary {
+          padding: 7px 17px;
+        }
+        .cols {
+          padding: 5px 17px;
+        }
+        .hint {
+          margin-bottom: 8px;
+        }
+        h1 {
+          font-size: 23px;
+        }
+        .field {
+          padding: 6px 0;
+        }
+      }
+      dialog {
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 24px;
+        min-width: 290px;
+        color: var(--ink);
+        box-shadow: 0 20px 70px #152d3033;
+      }
+      dialog::backdrop {
+        background: #142d3055;
+      }
+      dialog label {
+        display: block;
+        margin: 14px 0 5px;
+      }
+      dialog input {
+        font: inherit;
+        font-size: 20px;
+        width: 100%;
+        padding: 7px;
+        border: 1px solid #91a59b;
+        border-radius: 6px;
+      }
+      dialog footer {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-top: 18px;
+      }
+      dialog button {
+        border: 0;
+        border-radius: 7px;
+        padding: 7px 15px;
+        cursor: pointer;
+      }
+      dialog button[type="submit"] {
+        background: #145e4e;
+        color: white;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <img
+        src="data:image/png;base64,__ICON__"
+        alt=""
+        width="32"
+        height="32"
+      /><b>AgentTrayLimit</b
+      ><span class="live"><i class="dot"></i>本机监测</span>
+    </header>
+    <main>
+      <div class="headerline">
+        <h1>资源概览</h1>
+        <time id="time"></time>
+      </div>
+      <div class="grid">
+        <section class="chart">
+          <div class="top">
+            <h2>Agent 合计用量</h2>
+            <span>最近 60 秒</span>
+          </div>
+          <div class="metrics">
+            <div style="--color: #92ebba">
+              <div class="label"><i></i>CPU 占用</div>
+              <span class="num" id="cpuVal">—</span><span class="unit">%</span
+              ><canvas id="cpuPlot" aria-label="CPU 实测趋势"></canvas>
+              <div class="scale">
+                <span>−60 s</span><span id="cpuScale"></span>
+              </div>
+            </div>
+            <div style="--color: #bcaaff">
+              <div class="label"><i></i>私有提交内存</div>
+              <span class="num" id="ramVal">—</span><span class="unit">GiB</span
+              ><canvas id="ramPlot" aria-label="提交内存实测趋势"></canvas>
+              <div class="scale">
+                <span>−60 s</span><span id="ramScale"></span>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="card">
+          <div class="row">
+            <h2>游戏模式</h2>
+            <button
+              id="toggle"
+              class="mode"
+              role="switch"
+              aria-label="游戏模式"
+              aria-checked="false"
+            ></button>
+          </div>
+          <p class="hint" id="modeText">正在连接托盘</p>
+          <label class="field">整组 CPU 上限<select id="cpu"></select></label
+          ><label class="field"
+            >整组内存上限<select id="memory"></select
+          ></label>
+        </section>
+      </div>
+      <section class="apps">
+        <div class="rhead">
+          <h2>已识别应用</h2>
+          <small id="count"></small>
+        </div>
+        <div class="cols">
+          <span>应用</span><span>进程数</span><span>CPU</span><span>内存</span
+          ><span>配额状态</span>
+        </div>
+        <div id="list"></div>
+      </section>
+      <details id="unknown" hidden>
+        <summary></summary>
+        <div class="sub"></div>
+      </details>
+      <p role="alert" id="error" hidden></p>
+    </main>
+    <dialog id="editor">
+      <form id="customForm">
+        <h2 id="editTitle">自定义配额</h2>
+        <label id="editLabel" for="amount"></label
+        ><input id="amount" type="number" required autocomplete="off" /><small
+          id="help"
+        ></small>
+        <footer>
+          <button type="button" id="cancel">取消</button
+          ><button type="submit">应用</button>
+        </footer>
+      </form>
+    </dialog>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const symbols = {
+        Codex: ["›_", "#d3e9e1"],
+        Claude: ["✳", "#f5ddce"],
+        Antigravity: ["Λ", "#dfe1fa"],
+        ChatGPT: ["◎", "#dce8f0"],
+      };
+      let state,
+        busy = false;
+      function el(tag, txt, cls) {
+        const n = document.createElement(tag);
+        n.textContent = txt;
+        if (cls) n.className = cls;
+        return n;
+      }
+      function plot(canvas, points, key, color, max, now) {
+        const r = canvas.getBoundingClientRect(),
+          d = devicePixelRatio || 1;
+        canvas.width = Math.round(r.width * d);
+        canvas.height = Math.round(r.height * d);
+        let c = canvas.getContext("2d");
+        c.scale(d, d);
+        for (let i = 0; i < 3; i++) {
+          let y = 3 + ((r.height - 7) * i) / 2;
+          c.strokeStyle = "#375251";
+          c.setLineDash([2, 4]);
+          c.beginPath();
+          c.moveTo(0, y);
+          c.lineTo(r.width, y);
+          c.stroke();
+        }
+        c.setLineDash([]);
+        const a = points
+          .filter((p) => key !== "CPU" || p.ValidCPU)
+          .map((p) => [
+            Math.max(0, 1 - (now - p.At) / 60000) * (r.width - 4) + 2,
+            r.height - 3 - Math.min(1, p[key] / max) * (r.height - 7),
+          ]);
+        if (!a.length) return;
+        const line = () => {
+          c.beginPath();
+          a.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+        };
+        line();
+        c.strokeStyle = color;
+        c.lineWidth = 2;
+        c.stroke();
+        let last = a[a.length - 1];
+        c.lineTo(last[0], r.height);
+        c.lineTo(a[0][0], r.height);
+        c.closePath();
+        let fill = c.createLinearGradient(0, 0, 0, r.height);
+        fill.addColorStop(0, color + "55");
+        fill.addColorStop(1, color + "05");
+        c.fillStyle = fill;
+        c.fill();
+        c.beginPath();
+        c.arc(...last, 2.5, 0, 7);
+        c.fillStyle = color;
+        c.fill();
+      }
+      function detailRow(p) {
+        let row = el("div", "", "proc");
+        let name = el("span", p.Name + " · " + p.PID);
+        name.title = p.Path || p.Name;
+        row.append(name, el("small", p.Reason), el("small", p.State));
+        return row;
+      }
+      function render(s) {
+        state = s;
+        let history = s.History || [],
+          p = history.at(-1);
+        $("time").textContent = p
+          ? "更新于 " +
+            new Date(p.At).toLocaleTimeString("zh-CN", { hour12: false })
+          : "";
+        $("toggle").setAttribute("aria-checked", s.Active);
+        $("modeText").textContent = s.Active
+          ? "共享配额已启用"
+          : "观察中 · 配额未启用";
+        for (const [id, v] of [
+          ["cpu", s.Quota.CPU],
+          ["memory", s.Quota.MemoryGiB],
+        ]) {
+          const sel = $(id),
+            old = sel.querySelector("[data-custom]");
+          if (old && old.value !== String(v)) old.remove();
+          if (!Array.from(sel.options).some((o) => o.value === String(v))) {
+            const opt = new Option(v + (id === "cpu" ? "%" : " GiB"), v);
+            opt.dataset.custom = "1";
+            sel.add(opt, sel.options.length - 1);
+          }
+          sel.value = v;
+        }
+        if (p) {
+          $("cpuVal").textContent = p.ValidCPU ? p.CPU.toFixed(1) : "—";
+          $("ramVal").textContent = p.GiB.toFixed(2);
+          for (const [key, id, color] of [
+            ["CPU", "cpu", "#92ebba"],
+            ["GiB", "ram", "#bcaaff"],
+          ]) {
+            const max = Math.max(
+              key === "CPU" ? 5 : 1,
+              Math.ceil(Math.max(...history.map((x) => x[key]))),
+            );
+            $(id + "Scale").textContent =
+              "刻度上限 " + max + (key === "CPU" ? "%" : " GiB");
+            plot($(id + "Plot"), history, key, color, max, p.At);
+          }
+        }
+        let groups = s.Groups || [];
+        $("count").textContent =
+          groups.length +
+          " 个应用 · " +
+          groups.reduce((n, g) => n + g.Processes.length, 0) +
+          " 个进程";
+        const list = $("list");
+        const open = new Set(
+          Array.from(
+            list.querySelectorAll("details[open]"),
+            (d) => d.dataset.app,
+          ),
+        );
+        const focus = document.activeElement.closest("details")?.dataset.app;
+        list.replaceChildren();
+        for (const g of groups) {
+          let box = el("details", "");
+          box.dataset.app = g.Name;
+          box.open = open.has(g.Name);
+          let head = el("summary", ""),
+            brand = el("span", "", "brand"),
+            [symbol, bg] = symbols[g.Name];
+          let mark = el("span", symbol, "badge");
+          mark.style.background = bg;
+          brand.append(mark, el("span", g.Name));
+          head.append(
+            brand,
+            el("span", g.Processes.length),
+            el("span", p?.ValidCPU ? g.CPU.toFixed(1) + "%" : "—"),
+            el("span", g.GiB.toFixed(2) + " GiB"),
+            el(
+              "span",
+              s.Active
+                ? g.Managed + "/" + g.Processes.length + " 已限速"
+                : "仅观察",
+              "tag",
+            ),
+          );
+          let sub = el("div", "", "sub");
+          sub.append(...g.Processes.map(detailRow));
+          box.append(head, sub);
+          list.append(box);
+          if (focus === g.Name) head.focus({ preventScroll: true });
+        }
+        if (!groups.length)
+          list.append(el("p", "当前会话尚未识别到支持的应用。", "empty"));
+        let un = s.Unknown || [];
+        $("unknown").hidden = !un.length;
+        $("unknown").querySelector("summary").textContent =
+          "待核实 · " + un.length + " 个进程";
+        $("unknown")
+          .querySelector(".sub")
+          .replaceChildren(...un.map(detailRow));
+      }
+      let queue = Promise.resolve();
+      function refresh(action = "state", value = 0) {
+        if (action === "state" && busy) return;
+        queue = queue.then(() => sync(action, value));
+        return queue;
+      }
+      async function sync(action, value) {
+        busy = true;
+        try {
+          let r = await control("__PANEL_KEY__", action, value);
+          render(r.Data);
+          if (r.Edit) edit(r.Edit);
+          let err = r.Error || r.Data.Problem;
+          $("error").hidden = !err;
+          $("error").textContent = err;
+        } catch (e) {
+          $("error").hidden = false;
+          $("error").textContent = "托盘连接中断 · " + String(e);
+        } finally {
+          busy = false;
+        }
+      }
+      let editing;
+      function edit(id) {
+        if (!state) return;
+        editing = id;
+        const cpu = id === "cpu",
+          input = $("amount");
+        $("editTitle").textContent = cpu ? "自定义 CPU 上限" : "自定义内存上限";
+        $("editLabel").textContent = cpu
+          ? "整组 CPU（%）"
+          : "整组提交内存（GiB）";
+        $("help").textContent = cpu
+          ? "0.01–100，100% 解除 CPU 限速。"
+          : "支持小数，0 表示不限。触顶可能使任务失败。";
+        input.min = cpu ? "0.01" : "0";
+        input.step = cpu ? "0.01" : "any";
+        if (cpu) input.max = "100";
+        else input.removeAttribute("max");
+        input.value = cpu ? state.Quota.CPU : state.Quota.MemoryGiB;
+        if (!$("editor").open) $("editor").showModal();
+        input.focus();
+        input.select();
+      }
+      $("cancel").onclick = () => $("editor").close();
+      $("customForm").onsubmit = (e) => {
+        e.preventDefault();
+        const v = $("amount").valueAsNumber;
+        if (!Number.isFinite(v)) return;
+        $("editor").close();
+        refresh(editing, v);
+      };
+      for (const [id, values] of [
+        ["cpu", [10, 20, 35, 50, 75, 100]],
+        ["memory", [0, 4, 8, 12, 16, 24, 32, 48, 64]],
+      ]) {
+        const sel = $(id);
+        for (const v of values)
+          sel.add(
+            new Option(id === "cpu" ? v + "%" : v ? v + " GiB" : "不限", v),
+          );
+        sel.add(new Option("自定义…", "custom"));
+        sel.onchange = () => {
+          if (sel.value === "custom") {
+            sel.value = id === "cpu" ? state.Quota.CPU : state.Quota.MemoryGiB;
+            edit(id);
+          } else refresh(id, +sel.value);
+        };
+      }
+      $("toggle").onclick = () => state && refresh(state.Active ? "off" : "on");
+      refresh();
+      setInterval(() => refresh(), 1500);
+    </script>
+  </body>
+</html>

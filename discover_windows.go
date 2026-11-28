@@ -2,10 +2,11 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"golang.org/x/sys/windows"
 	"os"
 	"sort"
-	"strings"
+
 	"unsafe"
 )
 
@@ -13,6 +14,10 @@ type process struct {
 	pid, parent uint32
 	birth       int64
 	name        string
+	ticks       int64
+	commit      uint64
+	identity    identity
+	path        string
 }
 
 func snapshot() (map[uint32]process, error) {
@@ -35,7 +40,10 @@ func snapshot() (map[uint32]process, error) {
 		for off := uint32(0); off < used; {
 			info := (*windows.SYSTEM_PROCESS_INFORMATION)(unsafe.Pointer(&buf[off]))
 			if info.SessionID == session {
-				p := process{uint32(info.UniqueProcessID), uint32(info.InheritedFromUniqueProcessID), info.CreateTime, info.ImageName.String()}
+				p := process{pid: uint32(info.UniqueProcessID), parent: uint32(info.InheritedFromUniqueProcessID), birth: info.CreateTime, name: info.ImageName.String(), ticks: info.KernelTime + info.UserTime, commit: uint64(info.PrivatePageCount)}
+				if candidate(p.name) {
+					p.identity, p.path = identify(p)
+				}
 				result[p.pid] = p
 			}
 			if info.NextEntryOffset == 0 {
@@ -47,30 +55,29 @@ func snapshot() (map[uint32]process, error) {
 	}
 	return nil, errors.New("进程快照过大")
 }
-func agentRoot(name string) bool {
-	switch strings.ToLower(name) {
-	case "antigravity.exe", "claude.exe", "codex.exe", "agy.exe":
-		return true
-	}
-	return false
-}
 func targets(all map[uint32]process, self uint32) []process {
 	var found []process
 	for _, p := range all {
-		agent := false
+		var owner identity
 		for cur, hops := p, 0; hops <= len(all); hops++ {
 			if cur.pid == self {
-				agent = false
+				owner = identity{}
 				break
 			}
-			agent = agent || agentRoot(cur.name)
+			if owner.App == "" && cur.identity.App != "" {
+				owner = cur.identity
+				if cur.pid != p.pid {
+					owner.Evidence = fmt.Sprintf("继承 %s · PID %d", cur.name, cur.pid)
+				}
+			}
 			parent, ok := all[cur.parent]
 			if !ok || parent.pid == cur.pid || parent.birth > cur.birth {
 				break
 			}
 			cur = parent
 		}
-		if agent {
+		if owner.App != "" {
+			p.identity = owner
 			found = append(found, p)
 		}
 	}

@@ -1,36 +1,63 @@
 # AgentTrayLimit
 
-打游戏时，点击 Windows 右下角的暂停图标，勾选 **游戏模式**。Antigravity、Claude 和 Codex 共用一个 CPU 和提交内存额度。再点一次，立即恢复普通模式。
+Windows 通知区域里的 AI 后台资源控制器。勾选「游戏模式」，Codex、Claude、Antigravity 等已识别进程共同使用一个 CPU 与提交内存配额。关闭游戏模式即可恢复日常使用。
 
-## 下载和使用
+## 下载与操作
 
-从 [GitHub Releases](https://github.com/lixiangwelding/AgentTrayLimit/releases/latest) 下载 AgentTrayLimit.exe，双击即可。支持 Windows 10/11 x64。图标可能在任务栏的隐藏图标区域。退出入口在菜单底部。
+在 [Releases](https://github.com/lixiangwelding/AgentTrayLimit/releases/latest) 下载 AgentTrayLimit.exe，双击启动。支持 Windows 10/11 x64，图表窗口使用 Microsoft Edge WebView2 Runtime。
 
-- 初次游戏档为整组 CPU 20%，内存不限。菜单可以更改两项，运行中立即生效。下次启动记住选项，并以普通模式开始。
-- CPU 有 10%、20%、35%、50%、75% 五档。一个 Agent 空闲时，其他成员可用剩余额度。
-- 提交内存可以选择不限或 4 至 64 GiB 的预设值。到达上限后，新内存申请可能失败并导致应用或构建退出。降低上限不会主动释放已有内存。打游戏只需压低后台计算时，可保留默认内存设置。
-- 生效时图标变绿，菜单显示本轮识别并成功纳入的进程数和失败数。悬停可查看首个失败原因。受保护或已有不兼容 Job 的进程可能被 Windows 拒绝。
+- 点击通知区域的仪表图标。游戏模式、共享 CPU、共享内存都可以直接在托盘调整。
+- 点击「打开资源面板」可查看最近 60 秒的实测 CPU 和私有提交内存，展开应用可核对 PID、识别依据和配额状态。关闭窗口将释放面板进程，托盘继续工作。命令行参数 `--open` 可在首次启动时同时打开面板。
+- CPU 支持常用档位与 **0.01%–100% 的自定义输入**，最多两位小数。100% 会解除本工具的 CPU 限速，仍可单独限制内存。内存支持不限、常用预设与自定义 GiB（例如 6.5）。从托盘子菜单或面板选择「自定义…」即可输入；触及上限可能导致构建分配内存失败。
+- 初次配置为 CPU 20%、内存不限。每次启动都进入普通模式，保留上次所选配额。游戏模式或打开面板时采样；普通模式下关闭面板后，AI 查询可按需触发采样。
 
-## 识别范围
+## 识别与测量
 
-Windows Job Object 负责执行统一的硬配额。游戏档每四秒从当前 Windows 会话扫描一次，按可执行文件名（Antigravity.exe、agy.exe、claude.exe、codex.exe）识别客户端，并处理快照中仍能追溯到它们的后代。通过创建时间检查 PID 复用。已纳入成员通常自动将 Job 传给之后创建的子进程。
+程序核对当前 Windows 会话中候选进程的安装包身份、已知安装路径、父进程链和创建时间。例如，属于 OpenAI.Codex 安装包的 ChatGPT.exe 显示为 Codex。已验证的 Claude 安装包与 Antigravity 安装目录分别归类。同名但身份和父链均无法确认的候选显示在「待核实」，仅供观察。包身份用于进程归属判断，路径匹配本身不提供代码签名验证。
 
-纯 node.exe 入口的旧版 CLI、通过独立服务启动的工具、WSL 内部工作负载，需要另行识别。程序不读取聊天、命令行或凭据。权限以当前用户为准。
+后代会继承最近的已识别祖先，包括从 IDE 集成终端手动启动的任务。共享服务、仅以通用 Node 入口启动的独立脚本、WSL 内部进程可能无法归属。程序不采集命令行或对话内容。不同 Windows 安装布局可能需要额外匹配规则。
 
-解除配额后 Agent 继续运行。Windows 保留存活进程的 Job 成员关系。再次开启会对仍在组内的成员生效。正常退出先清除 CPU 和内存限制；如果强制结束托盘程序，重新打开可重置同一命名 Job。设置保存在当前用户配置目录下的 AgentTrayLimit/settings.json。
+CPU 按相邻快照中同一进程的用户态和内核态时间差计算，以逻辑处理器数归一化；首个采样显示横线。内存曲线统计识别集合的私有提交量。面板的检测数与成功受限数分开展示。Windows Job Object 负责执行实际共享配额。Windows 可拒绝对受保护进程的附加。正常退出会清除限制，已分组进程继续运行。异常结束后可重新启动托盘重置命名 Job。
 
-## 构建与验证
+## AI 控制 · MCP 与 Skill
+
+将同一个 EXE 以 `--mcp` 参数注册为 stdio MCP 服务。AI 工具和托盘使用同一个控制器。首次工具调用可启动托盘。通信使用当前用户 SID 和登录会话专用的本机命名管道。
+
+```powershell
+codex mcp add agent-tray-limit -- "C:\Tools\AgentTrayLimit.exe" --mcp
+```
+
+Claude Desktop 和 Antigravity 的 MCP 配置可以在现有 `mcpServers` 中加入以下条目，按实际安装位置修改 command。
+
+```json
+{
+  "mcpServers": {
+    "agent-tray-limit": {
+      "command": "C:\\Tools\\AgentTrayLimit.exe",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+将 [agent-tray-limit Skill](skills/agent-tray-limit/SKILL.md) 所在目录复制到客户端的 skills 目录。支持的操作如下。
+
+| 工具 | 用途 |
+| --- | --- |
+| agent_status | 查询当前模式、共享配额、合计用量及每个应用的识别和限速数量 |
+| agent_processes | 按应用或 unconfirmed 分页查询 PID 和归属证据 |
+| set_game_mode | 开启或关闭游戏模式 |
+| set_cpu_limit | 更改整组 CPU 百分比 |
+| set_memory_limit | 更改提交内存上限，0 表示不限 |
+
+## 构建
 
 ```powershell
 go test -v ./...
 go vet ./...
-go build -trimpath -ldflags="-s -w -H=windowsgui" -o AgentTrayLimit.exe .
+go build -trimpath -buildvcs=false -ldflags="-s -w -H=windowsgui" -o AgentTrayLimit.exe .
 ```
 
-测试使用一次性子进程核对 Windows 配额、第二个进程的内存申请及解除限制后的恢复。
+仓库包含原创仪表图标及 Windows 图标资源。从 ICO 重新生成 EXE 资源可运行 `go generate ./...`。
 
-## 设计来源
-
-Go 程序直接调用 Windows API。设计参考 [Process Governor](https://github.com/lowleveldesign/process-governor) 的共享 Job、[win-nice](https://github.com/PHPCraftdream/win-nice) 的进程树限制和 [with-limits](https://github.com/osteele/with-limits) 的后台任务使用场景。原生机制详见 [Microsoft Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)。
-
-本项目采用 MIT 许可。
+本项目采用 MIT 许可。共享 Job 设计参考 [Process Governor](https://github.com/lowleveldesign/process-governor)、[win-nice](https://github.com/PHPCraftdream/win-nice) 和 [with-limits](https://github.com/osteele/with-limits)。详见 [Windows Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)。

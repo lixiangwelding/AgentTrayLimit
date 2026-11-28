@@ -3,14 +3,15 @@ package main
 import (
 	"errors"
 	"fmt"
+	"math"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
 type quota struct {
-	CPU       int
-	MemoryGiB int
+	CPU       float64
+	MemoryGiB float64
 }
 type cpuControl struct{ Flags, Rate uint32 }
 type job struct{ handle windows.Handle }
@@ -30,7 +31,7 @@ func newJob(name string) (*job, error) {
 	}
 	return &job{h}, nil
 }
-func (j *job) cpu(percent int) error {
+func (j *job) cpu(percent float64) error {
 	var info cpuControl
 	if percent == 0 {
 		if e := windows.QueryInformationJobObject(j.handle, windows.JobObjectCpuRateControlInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), nil); e != nil {
@@ -42,7 +43,7 @@ func (j *job) cpu(percent int) error {
 		info = cpuControl{}
 	}
 	if percent > 0 {
-		info = cpuControl{5, uint32(percent * 100)}
+		info = cpuControl{5, uint32(math.Round(percent * 100))}
 	}
 	_, e := windows.SetInformationJobObject(j.handle, windows.JobObjectCpuRateControlInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
 	return e
@@ -59,14 +60,28 @@ func (j *job) memory(bytes uintptr) error {
 
 // Clear both controls even when the first call fails. No kill-on-close flag is used.
 func (j *job) clear() error { return errors.Join(j.cpu(0), j.memory(0)) }
-func (j *job) apply(q quota) error {
-	if q.CPU < 1 || q.CPU > 100 || q.MemoryGiB < 0 || q.MemoryGiB > 64 {
-		return errors.New("配额无效")
+func (q quota) validate() error {
+	if !(q.CPU >= 0.01 && q.CPU <= 100) || math.Abs(q.CPU*100-math.Round(q.CPU*100)) > 1e-8 {
+		return errors.New("CPU 请输入 0.01–100，最多两位小数")
 	}
-	if e := j.cpu(q.CPU); e != nil {
+	bytes := q.MemoryGiB * (1 << 30)
+	if !(bytes >= 0 && bytes < float64(math.MaxInt64)) || (bytes > 0 && bytes < 1) {
+		return errors.New("内存请输入有效的 GiB 数值，0 表示不限")
+	}
+	return nil
+}
+func (j *job) apply(q quota) error {
+	if e := q.validate(); e != nil {
+		return e
+	}
+	rate := q.CPU
+	if rate == 100 {
+		rate = 0
+	}
+	if e := j.cpu(rate); e != nil {
 		return fmt.Errorf("CPU: %w", e)
 	}
-	return j.memory(uintptr(q.MemoryGiB) << 30)
+	return j.memory(uintptr(math.Round(q.MemoryGiB * (1 << 30))))
 }
 
 var isInJob = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob")

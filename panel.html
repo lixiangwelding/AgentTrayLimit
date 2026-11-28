@@ -403,6 +403,15 @@
           padding: 6px 0;
         }
       }
+      #release {
+        border: 1px solid var(--line);
+        background: #edf2ed;
+        color: var(--ink);
+        border-radius: 6px;
+        padding: 5px 10px;
+        cursor: pointer;
+        margin-bottom: 8px;
+      }
       dialog {
         border: 1px solid var(--line);
         border-radius: 16px;
@@ -496,6 +505,7 @@
             ></button>
           </div>
           <p class="hint" id="modeText">正在连接托盘</p>
+          <button type="button" id="release" hidden>解除限制</button>
           <label class="field">整组 CPU 上限<select id="cpu"></select></label
           ><label class="field"
             >整组内存上限<select id="memory"></select
@@ -609,6 +619,7 @@
           ? "更新于 " +
             new Date(p.At).toLocaleTimeString("zh-CN", { hour12: false })
           : "";
+        $("release").hidden = !s.Active;
         $("toggle").setAttribute("aria-checked", s.Active);
         $("modeText").textContent = s.Active
           ? "共享配额已启用"
@@ -766,6 +777,7 @@
           } else refresh(id, +sel.value);
         };
       }
+      $("release").onclick = () => refresh("off");
       $("toggle").onclick = () => state && refresh(state.Active ? "off" : "on");
       refresh();
       setInterval(() => refresh(), 1500);

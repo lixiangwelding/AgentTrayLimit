@@ -1,7 +1,7 @@
 # AgentTrayLimit 游戏档
 
 ## 交付目标
-在 Windows 通知区域提供游戏模式开关。Antigravity、Claude 和 Codex 共用一个 Windows Job Object。用户可独立选择 CPU 百分比与提交内存上限，退出时解除限制。只处理当前会话的 Windows 原生进程。
+在 Windows 通知区域提供游戏模式开关。Antigravity、Claude 和 Codex 共用一个 Windows Job Object。用户可独立选择 CPU 百分比与提交内存上限，可单独解除限制并保留托盘，退出托盘时保留已纳入进程的配额。只处理当前会话的 Windows 原生进程。
 
 ## 基线与权限
 个人全新项目 AgentTrayLimit，worktree 模式，主分支 master，基线 1043807dbd27a53b2ab888dc03136a31a49184c2，conversationChangeId 为 agent-tray-v1。初始工作树为空，当前会话负责全部 Go 源码、模块依赖、许可证、README 和本 Goal。绝对路径记录在本机交付回执。companyDlinter=NOT_APPLICABLE。仅使用 Codex 原生能力，禁止经 GPTBridge 或 codex无限转调。用户授权推送此新公开库及发布包。

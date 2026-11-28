@@ -32,7 +32,7 @@ func summary(s view) map[string]any {
 	return map[string]any{"gaming": s.Active, "quota": s.Quota, "apps": apps, "sample": p, "unconfirmed": len(s.Unknown)}
 }
 func mcpServer(call func(context.Context, command) (view, error)) *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "AgentTrayLimit", Version: "0.2.0"}, nil)
+	s := mcp.NewServer(&mcp.Implementation{Name: "AgentTrayLimit", Version: "0.2.1"}, nil)
 	run := func(ctx context.Context, c command) (*mcp.CallToolResult, any, error) {
 		v, e := call(ctx, c)
 		if e != nil {

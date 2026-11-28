@@ -82,12 +82,12 @@ type choice struct {
 	item  *systray.MenuItem
 }
 
-func tray(j *job) {
+func tray(j *job, lease string, resumed bool) {
 	q := preferences()
-	systray.SetIcon(icon(false))
+	systray.SetIcon(icon(resumed))
 	systray.SetTooltip("AgentTrayLimit · 普通模式")
 	openPanel := systray.AddMenuItem("打开资源面板", "查看用量、进程和识别依据")
-	toggle := systray.AddMenuItemCheckbox("游戏模式", "整组 Agent 共用配额", false)
+	toggle := systray.AddMenuItemCheckbox("游戏模式", "整组 Agent 共用配额", resumed)
 	status := systray.AddMenuItem("普通模式 · 限制已关闭", "")
 	status.Disable()
 	systray.AddSeparator()
@@ -118,7 +118,11 @@ func tray(j *job) {
 	editCPU := cpu.AddSubMenuItem("自定义…", "输入 CPU 百分比")
 	editMemory := mem.AddSubMenuItem("自定义…", "输入内存 GiB")
 	edit := ""
-	quit := systray.AddMenuItem("退出并解除限制", "")
+	release := systray.AddMenuItem("解除限制", "停止游戏模式，保留当前配额设置")
+	if !resumed {
+		release.Disable()
+	}
+	quit := systray.AddMenuItem("退出托盘", "已纳入的进程继续使用当前配额")
 	labels := func() {
 		cpu.SetTitle(fmt.Sprintf("共享 CPU　%g%%", q.CPU))
 		label := "不限"
@@ -136,7 +140,7 @@ func tray(j *job) {
 		}
 	}
 	labels()
-	m := monitor{view: view{Quota: q}}
+	m := monitor{view: view{Quota: q, Active: resumed}}
 	var ticker *time.Ticker
 	var ticks <-chan time.Time
 	var panel *exec.Cmd
@@ -190,11 +194,13 @@ func tray(j *job) {
 				if e := j.apply(q); e != nil {
 					return errors.Join(e, j.clear())
 				}
+				release.Enable()
 				toggle.Check()
 			} else {
 				if e := j.clear(); e != nil {
 					return e
 				}
+				release.Disable()
 				toggle.Uncheck()
 			}
 			m.Active = want
@@ -251,6 +257,10 @@ func tray(j *job) {
 
 		schedule()
 	}
+	if resumed {
+		refresh()
+		schedule()
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--open" {
 		start()
 	}
@@ -296,10 +306,16 @@ func tray(j *job) {
 			if e := change(command{c.kind, c.value}); e != nil {
 				notice(e.Error(), 16)
 			}
-		case <-quit.ClickedCh:
-			if e := j.clear(); e != nil {
+		case <-release.ClickedCh:
+			if e := change(command{Action: "off"}); e != nil {
 				notice(e.Error(), 16)
-				continue
+			}
+		case <-quit.ClickedCh:
+			if m.Active {
+				if e := handoff(j, lease); e != nil {
+					notice("保留限制失败，托盘继续运行。"+e.Error(), 16)
+					continue
+				}
 			}
 			if panel != nil {
 				panel.Process.Kill()
@@ -310,6 +326,12 @@ func tray(j *job) {
 	}
 }
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--hold-job" {
+		if holdJob(os.Args[2:]) != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--mcp" {
 		if e := runMCP(); e != nil {
 			fmt.Fprintln(os.Stderr, e)
@@ -339,9 +361,21 @@ func main() {
 		return
 	}
 	defer windows.CloseHandle(j.handle)
-	if e = j.clear(); e != nil {
+	lease, e := leaseFile()
+	if e != nil {
 		notice(e.Error(), 16)
 		return
 	}
-	systray.Run(func() { tray(j) }, func() { j.clear() })
+	resumed, e := takeLease(lease)
+	if e != nil {
+		notice(e.Error(), 16)
+		return
+	}
+	if !resumed {
+		if e = j.clear(); e != nil {
+			notice(e.Error(), 16)
+			return
+		}
+	}
+	systray.Run(func() { tray(j, lease, resumed) }, nil)
 }

@@ -16,11 +16,17 @@ type process struct {
 	name        string
 	ticks       int64
 	commit      uint64
+	workingSet  uint64
 	identity    identity
 	path        string
 }
 
 func snapshot() (map[uint32]process, error) {
+	return snapshotWithPatterns(defaultChromeDirPatterns())
+}
+
+func snapshotWithPatterns(patterns []string) (map[uint32]process, error) {
+	chromePatterns := cleanChromeDirPatterns(patterns)
 	var session uint32
 	if e := windows.ProcessIdToSessionId(uint32(os.Getpid()), &session); e != nil {
 		return nil, e
@@ -40,9 +46,19 @@ func snapshot() (map[uint32]process, error) {
 		for off := uint32(0); off < used; {
 			info := (*windows.SYSTEM_PROCESS_INFORMATION)(unsafe.Pointer(&buf[off]))
 			if info.SessionID == session {
-				p := process{pid: uint32(info.UniqueProcessID), parent: uint32(info.InheritedFromUniqueProcessID), birth: info.CreateTime, name: info.ImageName.String(), ticks: info.KernelTime + info.UserTime, commit: uint64(info.PrivatePageCount)}
+				p := process{
+					pid:        uint32(info.UniqueProcessID),
+					parent:     uint32(info.InheritedFromUniqueProcessID),
+					birth:      info.CreateTime,
+					name:       info.ImageName.String(),
+					ticks:      info.KernelTime + info.UserTime,
+					commit:     uint64(info.PrivatePageCount),
+					workingSet: uint64(info.WorkingSetSize),
+				}
 				if candidate(p.name) {
 					p.identity, p.path = identify(p)
+				} else if isChromeExecutable(p.name) {
+					p.identity, p.path = identifyChrome(p, chromePatterns)
 				}
 				result[p.pid] = p
 			}
@@ -51,6 +67,7 @@ func snapshot() (map[uint32]process, error) {
 			}
 			off += info.NextEntryOffset
 		}
+		pruneChromeMetaCache(result)
 		return result, nil
 	}
 	return nil, errors.New("进程快照过大")

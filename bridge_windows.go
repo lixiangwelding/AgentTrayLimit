@@ -43,9 +43,9 @@ func serveLocal(events chan<- request) (net.Listener, error) {
 			}
 			go func() {
 				defer c.Close()
-				c.SetDeadline(time.Now().Add(8 * time.Second))
+				c.SetDeadline(time.Now().Add(15 * time.Second))
 				var cmd command
-				if json.NewDecoder(io.LimitReader(c, 2048)).Decode(&cmd) != nil {
+				if json.NewDecoder(io.LimitReader(c, 16384)).Decode(&cmd) != nil {
 					return
 				}
 				if cmd.Action == "memory" {
@@ -54,41 +54,41 @@ func serveLocal(events chan<- request) (net.Listener, error) {
 				resp := make(chan reply, 1)
 				select {
 				case events <- request{cmd, resp}:
-				case <-time.After(4 * time.Second):
+				case <-time.After(5 * time.Second):
 					return
 				}
 				select {
 				case r := <-resp:
 					json.NewEncoder(c).Encode(r)
-				case <-time.After(4 * time.Second):
+				case <-time.After(12 * time.Second):
 				}
 			}()
 		}
 	}()
 	return l, nil
 }
-func trayCall(ctx context.Context, cmd command) (view, error) {
+func trayCallReply(ctx context.Context, cmd command) (reply, error) {
 	path, _, e := pipeIdentity()
 	if e != nil {
-		return view{}, e
+		return reply{}, e
 	}
-	ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	c, e := winio.DialPipeContext(ctx, path)
 	if errors.Is(e, windows.ERROR_FILE_NOT_FOUND) {
 		exe, x := os.Executable()
 		if x != nil {
-			return view{}, x
+			return reply{}, x
 		}
 		p := exec.Command(exe)
 		if x = p.Start(); x != nil {
-			return view{}, x
+			return reply{}, x
 		}
 		p.Process.Release()
 		for e != nil {
 			select {
 			case <-ctx.Done():
-				return view{}, fmt.Errorf("托盘连接失败，请确认运行 v0.2 或更高版本: %w", e)
+				return reply{}, fmt.Errorf("托盘连接失败，请确认运行 v0.2 或更高版本: %w", e)
 			case <-time.After(120 * time.Millisecond):
 			}
 			c, e = winio.DialPipeContext(ctx, path)
@@ -98,23 +98,27 @@ func trayCall(ctx context.Context, cmd command) (view, error) {
 		}
 	}
 	if e != nil {
-		return view{}, e
+		return reply{}, e
 	}
 	defer c.Close()
 	deadline, _ := ctx.Deadline()
 	c.SetDeadline(deadline)
 	if e = json.NewEncoder(c).Encode(cmd); e != nil {
-		return view{}, e
+		return reply{}, e
 	}
 	var r reply
 	if e = json.NewDecoder(c).Decode(&r); e != nil {
-		return view{}, e
+		return reply{}, e
 	}
 	if r.Error != "" {
-		return r.Data, errors.New(r.Error)
+		return r, errors.New(r.Error)
 	}
 	if r.Data.Problem != "" {
-		return r.Data, errors.New(r.Data.Problem)
+		return r, errors.New(r.Data.Problem)
 	}
-	return r.Data, nil
+	return r, nil
+}
+func trayCall(ctx context.Context, cmd command) (view, error) {
+	r, e := trayCallReply(ctx, cmd)
+	return r.Data, e
 }

@@ -13,10 +13,11 @@ type detail struct {
 	Name, Reason, State, Path string
 }
 type group struct {
-	Name      string
-	Processes []detail
-	CPU, GiB  float64
-	Managed   int
+	Name          string
+	Processes     []detail
+	CPU, GiB      float64
+	WorkingSetGiB float64
+	Managed       int
 }
 type point struct {
 	At       int64
@@ -26,6 +27,7 @@ type point struct {
 type view struct {
 	Active  bool
 	Quota   quota
+	Chrome  chromePolicy
 	Groups  []group
 	History []point
 	Unknown []detail
@@ -38,8 +40,19 @@ type monitor struct {
 	members map[uint32]process
 }
 
-func (m *monitor) sample(j *job) {
-	all, e := snapshot()
+func (m *monitor) chromePatterns() []string {
+	if len(m.Chrome.DirPatterns) > 0 {
+		return m.Chrome.DirPatterns
+	}
+	return defaultChromeDirPatterns()
+}
+
+func (m *monitor) sample(j *job, ccs ...*chromeController) {
+	var cc *chromeController
+	if len(ccs) > 0 {
+		cc = ccs[0]
+	}
+	all, e := snapshotWithPatterns(m.chromePatterns())
 	if e != nil {
 		m.Problem = e.Error()
 		return
@@ -76,6 +89,18 @@ func (m *monitor) sample(j *job) {
 		}
 	}
 	sort.Slice(m.Unknown, func(i, j int) bool { return m.Unknown[i].PID < m.Unknown[j].PID })
+
+	var chromeProcs []process
+	for _, p := range selected {
+		if p.identity.App == appPipelineChrome {
+			chromeProcs = append(chromeProcs, p)
+		}
+	}
+	var chromeRes map[uint32]chromeProcessResult
+	if cc != nil {
+		chromeRes = cc.reconcile(chromeProcs, m.Chrome)
+	}
+
 	stats := map[string]*group{}
 	sample := point{At: now.UnixMilli(), ValidCPU: valid}
 	for _, p := range selected {
@@ -86,7 +111,18 @@ func (m *monitor) sample(j *job) {
 			stats[name] = g
 		}
 		state := "仅观察"
-		if m.Active {
+		if name == appPipelineChrome {
+			if m.Chrome.Enabled {
+				if res, ok := chromeRes[p.pid]; ok {
+					if res.State != "" {
+						state = res.State
+					}
+					if res.Managed {
+						g.Managed++
+					}
+				}
+			}
+		} else if m.Active && j != nil {
 			if err := j.attach(p); err != nil {
 				state = fmt.Sprintf("未纳入 · %v", err)
 			} else {
@@ -100,7 +136,9 @@ func (m *monitor) sample(j *job) {
 		}
 		g.Processes = append(g.Processes, detail{p.pid, p.name, p.identity.Evidence, state, p.path})
 		gb := float64(p.commit) / (1 << 30)
+		ws := float64(p.workingSet) / (1 << 30)
 		g.GiB += gb
+		g.WorkingSetGiB += ws
 		sample.GiB += gb
 		if old, ok := m.before[p.pid]; valid && ok && old.birth == p.birth && p.ticks >= old.ticks {
 			cpu := float64(p.ticks-old.ticks) * 1e-7 / elapsed.Seconds() * 100 / float64(runtime.NumCPU())
@@ -109,7 +147,7 @@ func (m *monitor) sample(j *job) {
 		}
 	}
 	m.Groups = nil
-	for _, name := range []string{"Codex", "Claude", "Antigravity", "ChatGPT"} {
+	for _, name := range []string{"Codex", "Claude", "Antigravity", "ChatGPT", appPipelineChrome} {
 		if g := stats[name]; g != nil {
 			sort.Slice(g.Processes, func(i, j int) bool { return g.Processes[i].PID < g.Processes[j].PID })
 			m.Groups = append(m.Groups, *g)
@@ -121,4 +159,30 @@ func (m *monitor) sample(j *job) {
 	}
 	m.last = now
 	m.before = all
+}
+
+func (m *monitor) trimChrome(cc *chromeController) chromeTrimResult {
+	if cc == nil {
+		return chromeTrimResult{}
+	}
+	all, e := snapshotWithPatterns(m.chromePatterns())
+	if e != nil {
+		m.Problem = e.Error()
+		return chromeTrimResult{}
+	}
+	m.Problem = ""
+	var chromeProcs []process
+	for _, p := range targets(all, uint32(os.Getpid())) {
+		if p.identity.App == appPipelineChrome {
+			chromeProcs = append(chromeProcs, p)
+		}
+	}
+	res := cc.trim(chromeProcs)
+	for i := range m.Groups {
+		if m.Groups[i].Name == appPipelineChrome {
+			m.Groups[i].WorkingSetGiB = res.AfterGiB
+			break
+		}
+	}
+	return res
 }

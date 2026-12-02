@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"unsafe"
 )
@@ -25,13 +26,15 @@ var panelHTML string
 var panelIcon []byte
 
 type command struct {
-	Action string
-	Value  float64
+	Action string             `json:"Action"`
+	Value  float64            `json:"Value,omitempty"`
+	Chrome *chromePolicyPatch `json:"Chrome,omitempty"`
 }
 type reply struct {
-	Data  view
-	Error string
-	Edit  string
+	Data  view              `json:"Data"`
+	Error string            `json:"Error,omitempty"`
+	Edit  string            `json:"Edit,omitempty"`
+	Trim  *chromeTrimResult `json:"Trim,omitempty"`
 }
 type request struct {
 	command
@@ -40,6 +43,17 @@ type request struct {
 
 func runPanel() {
 	reader, writer := json.NewDecoder(os.Stdin), json.NewEncoder(os.Stdout)
+	var mu sync.Mutex
+	send := func(c command) (reply, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if e := writer.Encode(c); e != nil {
+			return reply{}, e
+		}
+		var r reply
+		e := reader.Decode(&r)
+		return r, e
+	}
 	data, _ := os.UserCacheDir()
 	ui := windows.NewLazySystemDLL("user32.dll")
 	dpiAware := ui.NewProc("SetThreadDpiAwarenessContext")
@@ -54,7 +68,7 @@ func runPanel() {
 	sw, _, _ := metrics.Call(0)
 	sh, _, _ := metrics.Call(1)
 	width := uint(min(1080*dpi/96, sw*94/100))
-	height := uint(min(765*dpi/96, sh*90/100))
+	height := uint(min(830*dpi/96, sh*90/100))
 	w := wv.NewWithOptions(wv.WebViewOptions{DataPath: filepath.Join(data, "AgentTrayLimit", "WebView"), AutoFocus: true, WindowOptions: wv.WindowOptions{Title: "AgentTrayLimit · 资源面板", Width: width, Height: height, Center: true, IconId: 1}})
 	if w == nil {
 		os.Exit(2)
@@ -75,12 +89,24 @@ func runPanel() {
 		if token != key {
 			return reply{}, fmt.Errorf("unrecognized panel")
 		}
-		if e := writer.Encode(command{action, value}); e != nil {
-			return reply{}, e
+		return send(command{Action: action, Value: value})
+	})
+	if e != nil {
+		os.Exit(2)
+	}
+	e = w.Bind("controlChrome", func(token, action, patchJSON string) (reply, error) {
+		if token != key {
+			return reply{}, fmt.Errorf("unrecognized panel")
 		}
-		var r reply
-		e := reader.Decode(&r)
-		return r, e
+		cmd := command{Action: action}
+		if strings.TrimSpace(patchJSON) != "" {
+			var patch chromePolicyPatch
+			if err := json.Unmarshal([]byte(patchJSON), &patch); err != nil {
+				return reply{}, fmt.Errorf("无效 Chrome 策略参数: %w", err)
+			}
+			cmd.Chrome = &patch
+		}
+		return send(cmd)
 	})
 	if e != nil {
 		os.Exit(2)

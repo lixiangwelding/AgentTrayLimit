@@ -279,6 +279,78 @@
         padding: 2px 7px;
         font-size: 11px;
       }
+      .tag.on {
+        background: #e1f1eb;
+        color: #126b58;
+        font-weight: 600;
+      }
+      .chrome-card {
+        margin-top: 16px;
+        padding: 15px 19px;
+      }
+      .chrome-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .chrome-title {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .chrome-hint {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .chrome-actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .btn {
+        border: 1px solid var(--line);
+        background: #edf2ed;
+        color: var(--ink);
+        border-radius: 7px;
+        padding: 5px 11px;
+        font:
+          600 12px "Segoe UI",
+          sans-serif;
+        cursor: pointer;
+      }
+      .btn:hover:not(:disabled) {
+        background: #e2ebe5;
+      }
+      .btn:disabled {
+        opacity: 0.6;
+        cursor: wait;
+      }
+      .chrome-controls {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0 22px;
+        margin-top: 11px;
+        border-top: 1px solid #e5ebe5;
+      }
+      .chrome-controls.off {
+        opacity: 0.72;
+      }
+      .chrome-controls .field {
+        border-top: 0;
+        border-bottom: 1px solid #eef2ee;
+        padding: 9px 0;
+      }
+      .chrome-note {
+        margin-top: 10px;
+        padding: 7px 11px;
+        border-radius: 8px;
+        background: #e8f3ee;
+        color: #155949;
+        font-size: 12px;
+      }
       .sub {
         padding: 6px 16px 10px;
         max-height: 225px;
@@ -334,17 +406,25 @@
         font: 12px Consolas;
         color: var(--muted);
       }
+      @media (max-width: 860px) {
+        .chrome-controls {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
       @media (max-width: 730px) {
         .grid {
           grid-template-columns: 1fr;
         }
-        .card {
+        .card:not(.chrome-card) {
           display: grid;
           grid-template-columns: 1fr 1fr;
           gap: 6px 15px;
         }
-        .card .hint {
+        .card:not(.chrome-card) .hint {
           margin: 0;
+        }
+        .chrome-controls {
+          grid-template-columns: 1fr;
         }
         .cols,
         summary {
@@ -371,6 +451,7 @@
           padding-top: 10px;
         }
         .grid,
+        .chrome-card,
         .apps {
           margin-top: 9px;
         }
@@ -471,7 +552,7 @@
       <div class="grid">
         <section class="chart">
           <div class="top">
-            <h2>Agent 合计用量</h2>
+            <h2>已识别应用合计用量</h2>
             <span>最近 60 秒</span>
           </div>
           <div class="metrics">
@@ -497,6 +578,7 @@
           <div class="row">
             <h2>游戏模式</h2>
             <button
+              type="button"
               id="toggle"
               class="mode"
               role="switch"
@@ -512,6 +594,64 @@
           ></label>
         </section>
       </div>
+      <section class="card chrome-card" aria-label="流水线 Chrome 后台治理">
+        <div class="chrome-head">
+          <div class="chrome-title">
+            <h2>流水线 Chrome 后台治理</h2>
+            <span class="chrome-hint" id="chromeText">正在读取策略</span>
+          </div>
+          <div class="chrome-actions">
+            <button type="button" id="chromeTrim" class="btn">
+              立即释放物理内存
+            </button>
+            <button
+              type="button"
+              id="chromeToggle"
+              class="mode"
+              role="switch"
+              aria-label="流水线 Chrome 后台治理"
+              aria-checked="true"
+            ></button>
+          </div>
+        </div>
+        <div class="chrome-controls" id="chromeControls">
+          <label class="field"
+            >内存优先级<select id="chromeMemPrio"></select
+          ></label>
+          <label class="field"
+            >CPU 优先级<select id="chromeCPUPrio"></select
+          ></label>
+          <label class="field"
+            >单进程物理内存上限<select id="chromeWS"></select
+          ></label>
+          <label class="field"
+            >CPU 百分比上限<select id="chromeCPU"></select
+          ></label>
+          <div class="field">
+            <span>效率模式 (EcoQoS)</span>
+            <button
+              type="button"
+              id="chromeEco"
+              class="mode"
+              role="switch"
+              aria-label="Chrome 效率模式"
+              aria-checked="true"
+            ></button>
+          </div>
+          <div class="field">
+            <span>物理工作集硬上限</span>
+            <button
+              type="button"
+              id="chromeHardWS"
+              class="mode"
+              role="switch"
+              aria-label="物理工作集硬上限"
+              aria-checked="true"
+            ></button>
+          </div>
+        </div>
+        <p class="chrome-note" id="chromeTrimNote" hidden></p>
+      </section>
       <section class="apps">
         <div class="rhead">
           <h2>已识别应用</h2>
@@ -549,14 +689,84 @@
         Claude: ["✳", "#f5ddce"],
         Antigravity: ["Λ", "#dfe1fa"],
         ChatGPT: ["◎", "#dce8f0"],
+        PipelineChrome: ["Cr", "#d9ece6"],
+      };
+      const displayNames = {
+        PipelineChrome: "流水线 Chrome",
       };
       let state,
-        busy = false;
+        busy = false,
+        trimTimer = 0;
       function el(tag, txt, cls) {
         const n = document.createElement(tag);
         n.textContent = txt;
         if (cls) n.className = cls;
         return n;
+      }
+      function chromeSummaryTag(c) {
+        const mem = { 1: "极低", 2: "低优", 3: "中优", 4: "降权", 5: "正常" };
+        let tag = mem[c.memoryPriority] || "低优";
+        if (c.workingSetMaxMiB > 0 || c.cpuPercent < 100) tag += "·受限";
+        return tag;
+      }
+      function chromeHintText(c) {
+        if (!c) return "未配置";
+        if (!c.enabled) return "已关闭 · 仅观察（不修改 Chrome 优先级）";
+        const mem = { 1: "极低", 2: "低", 3: "中", 4: "低于正常", 5: "正常" };
+        const cpu = { idle: "空闲", below_normal: "低于正常", normal: "正常" };
+        const parts = [
+          "默认免重启生效",
+          "内存 " + (mem[c.memoryPriority] || c.memoryPriority),
+          "CPU " + (cpu[c.cpuPriority] || c.cpuPriority),
+        ];
+        if (c.ecoQoS) parts.push("EcoQoS");
+        if (c.workingSetMaxMiB > 0)
+          parts.push(
+            "物理≤" +
+              c.workingSetMaxMiB +
+              " MiB" +
+              (c.hardWorkingSet ? "(硬)" : "(软)"),
+          );
+        if (c.cpuPercent < 100) parts.push("CPU≤" + c.cpuPercent + "%");
+        return parts.join(" · ");
+      }
+      function setCustomSelect(id, v, format) {
+        const sel = $(id),
+          old = sel.querySelector("[data-custom]");
+        if (old && old.value !== String(v)) old.remove();
+        if (!Array.from(sel.options).some((o) => o.value === String(v))) {
+          const opt = new Option(format(v), v);
+          opt.dataset.custom = "1";
+          sel.add(opt, sel.options.length - 1);
+        }
+        sel.value = String(v);
+      }
+      function showTrim(t) {
+        const note = $("chromeTrimNote");
+        if (trimTimer) clearTimeout(trimTimer);
+        if (t.processes === 0) {
+          note.textContent = "当前未检测到流水线 Chrome 进程。";
+        } else {
+          const freed = Math.max(0, t.beforeGiB - t.afterGiB);
+          let text =
+            "已压低 " +
+            t.trimmed +
+            "/" +
+            t.processes +
+            " 个进程物理内存：" +
+            t.beforeGiB.toFixed(2) +
+            " GiB → " +
+            t.afterGiB.toFixed(2) +
+            " GiB（释放 " +
+            freed.toFixed(2) +
+            " GiB）";
+          if (t.errors > 0) text += " · 跳过 " + t.errors + " 个";
+          note.textContent = text;
+        }
+        note.hidden = false;
+        trimTimer = setTimeout(() => {
+          note.hidden = true;
+        }, 10000);
       }
       function plot(canvas, points, key, color, max, now) {
         const r = canvas.getBoundingClientRect(),
@@ -620,23 +830,36 @@
             new Date(p.At).toLocaleTimeString("zh-CN", { hour12: false })
           : "";
         $("release").hidden = !s.Active;
-        $("toggle").setAttribute("aria-checked", s.Active);
+        $("toggle").setAttribute("aria-checked", String(Boolean(s.Active)));
         $("modeText").textContent = s.Active
           ? "共享配额已启用"
           : "观察中 · 配额未启用";
-        for (const [id, v] of [
-          ["cpu", s.Quota.CPU],
-          ["memory", s.Quota.MemoryGiB],
-        ]) {
-          const sel = $(id),
-            old = sel.querySelector("[data-custom]");
-          if (old && old.value !== String(v)) old.remove();
-          if (!Array.from(sel.options).some((o) => o.value === String(v))) {
-            const opt = new Option(v + (id === "cpu" ? "%" : " GiB"), v);
-            opt.dataset.custom = "1";
-            sel.add(opt, sel.options.length - 1);
-          }
-          sel.value = v;
+        setCustomSelect("cpu", s.Quota.CPU, (v) => v + "%");
+        setCustomSelect("memory", s.Quota.MemoryGiB, (v) => v + " GiB");
+        const ch = s.Chrome;
+        if (ch) {
+          $("chromeToggle").setAttribute(
+            "aria-checked",
+            String(Boolean(ch.enabled)),
+          );
+          $("chromeEco").setAttribute(
+            "aria-checked",
+            String(Boolean(ch.ecoQoS)),
+          );
+          $("chromeHardWS").setAttribute(
+            "aria-checked",
+            String(Boolean(ch.hardWorkingSet)),
+          );
+          $("chromeControls").classList.toggle("off", !ch.enabled);
+          $("chromeText").textContent = chromeHintText(ch);
+          $("chromeMemPrio").value = String(ch.memoryPriority);
+          $("chromeCPUPrio").value = ch.cpuPriority;
+          setCustomSelect("chromeWS", ch.workingSetMaxMiB, (v) =>
+            v ? v + " MiB" : "不限",
+          );
+          setCustomSelect("chromeCPU", ch.cpuPercent, (v) =>
+            v === 100 ? "不限 (100%)" : v + "%",
+          );
         }
         if (p) {
           $("cpuVal").textContent = p.ValidCPU ? p.CPU.toFixed(1) : "—";
@@ -667,7 +890,8 @@
             (d) => d.dataset.app,
           ),
         );
-        const focus = document.activeElement.closest("details")?.dataset.app;
+        const focus =
+          document.activeElement?.closest?.("details")?.dataset.app;
         list.replaceChildren();
         for (const g of groups) {
           let box = el("details", "");
@@ -675,22 +899,42 @@
           box.open = open.has(g.Name);
           let head = el("summary", ""),
             brand = el("span", "", "brand"),
-            [symbol, bg] = symbols[g.Name];
+            [symbol, bg] = symbols[g.Name] || [g.Name.slice(0, 2), "#e7ecea"];
           let mark = el("span", symbol, "badge");
           mark.style.background = bg;
-          brand.append(mark, el("span", g.Name));
+          brand.append(mark, el("span", displayNames[g.Name] || g.Name));
+          const isChrome = g.Name === "PipelineChrome";
+          const memCell = el(
+            "span",
+            isChrome
+              ? (g.WorkingSetGiB || 0).toFixed(2) + " GiB 物理"
+              : g.GiB.toFixed(2) + " GiB",
+          );
+          if (isChrome) {
+            memCell.title = "私有提交 " + g.GiB.toFixed(2) + " GiB";
+          }
+          let statusText = "仅观察",
+            statusActive = false;
+          if (isChrome) {
+            if (ch && ch.enabled) {
+              statusText =
+                g.Managed +
+                "/" +
+                g.Processes.length +
+                " " +
+                chromeSummaryTag(ch);
+              statusActive = g.Managed > 0;
+            }
+          } else if (s.Active) {
+            statusText = g.Managed + "/" + g.Processes.length + " 已限速";
+            statusActive = g.Managed > 0;
+          }
           head.append(
             brand,
             el("span", g.Processes.length),
             el("span", p?.ValidCPU ? g.CPU.toFixed(1) + "%" : "—"),
-            el("span", g.GiB.toFixed(2) + " GiB"),
-            el(
-              "span",
-              s.Active
-                ? g.Managed + "/" + g.Processes.length + " 已限速"
-                : "仅观察",
-              "tag",
-            ),
+            memCell,
+            el("span", statusText, statusActive ? "tag on" : "tag"),
           );
           let sub = el("div", "", "sub");
           sub.append(...g.Processes.map(detailRow));
@@ -711,18 +955,29 @@
       let queue = Promise.resolve();
       function refresh(action = "state", value = 0) {
         if (action === "state" && busy) return;
-        queue = queue.then(() => sync(action, value));
+        queue = queue.then(() =>
+          sync(() => control("__PANEL_KEY__", action, value)),
+        );
         return queue;
       }
-      async function sync(action, value) {
+      function refreshChrome(action, patch = null) {
+        const payload = patch ? JSON.stringify(patch) : "";
+        queue = queue.then(() =>
+          sync(() => controlChrome("__PANEL_KEY__", action, payload)),
+        );
+        return queue;
+      }
+      async function sync(call) {
         busy = true;
         try {
-          let r = await control("__PANEL_KEY__", action, value);
+          let r = await call();
           render(r.Data);
           if (r.Edit) edit(r.Edit);
+          if (r.Trim) showTrim(r.Trim);
           let err = r.Error || r.Data.Problem;
           $("error").hidden = !err;
           $("error").textContent = err;
+          return r;
         } catch (e) {
           $("error").hidden = false;
           $("error").textContent = "托盘连接中断 · " + String(e);
@@ -734,20 +989,43 @@
       function edit(id) {
         if (!state) return;
         editing = id;
-        const cpu = id === "cpu",
-          input = $("amount");
-        $("editTitle").textContent = cpu ? "自定义 CPU 上限" : "自定义内存上限";
-        $("editLabel").textContent = cpu
-          ? "整组 CPU（%）"
-          : "整组提交内存（GiB）";
-        $("help").textContent = cpu
-          ? "0.01–100，100% 解除 CPU 限速。"
-          : "支持小数，0 表示不限。触顶可能使任务失败。";
-        input.min = cpu ? "0.01" : "0";
-        input.step = cpu ? "0.01" : "any";
-        if (cpu) input.max = "100";
-        else input.removeAttribute("max");
-        input.value = cpu ? state.Quota.CPU : state.Quota.MemoryGiB;
+        const input = $("amount");
+        if (id === "cpu") {
+          $("editTitle").textContent = "自定义 CPU 上限";
+          $("editLabel").textContent = "整组 CPU（%）";
+          $("help").textContent = "0.01–100，100% 解除 CPU 限速。";
+          input.min = "0.01";
+          input.max = "100";
+          input.step = "0.01";
+          input.value = state.Quota.CPU;
+        } else if (id === "memory") {
+          $("editTitle").textContent = "自定义内存上限";
+          $("editLabel").textContent = "整组提交内存（GiB）";
+          $("help").textContent = "支持小数，0 表示不限。触顶可能使任务失败。";
+          input.min = "0";
+          input.removeAttribute("max");
+          input.step = "any";
+          input.value = state.Quota.MemoryGiB;
+        } else if (id === "chrome-ws") {
+          $("editTitle").textContent = "自定义 Chrome 物理内存上限";
+          $("editLabel").textContent = "单进程物理工作集上限（MiB）";
+          $("help").textContent =
+            "0 表示不限，或输入 32–262144 MiB。仅作用于物理工作集，不触发提交内存 OOM 崩溃。";
+          input.min = "0";
+          input.max = "262144";
+          input.step = "1";
+          input.value = state.Chrome ? state.Chrome.workingSetMaxMiB : 0;
+        } else if (id === "chrome-cpu") {
+          $("editTitle").textContent = "自定义 Chrome CPU 上限";
+          $("editLabel").textContent = "流水线 Chrome CPU 上限（%）";
+          $("help").textContent = "0.01–100，100% 表示不限 CPU 百分比。";
+          input.min = "0.01";
+          input.max = "100";
+          input.step = "0.01";
+          input.value = state.Chrome ? state.Chrome.cpuPercent : 100;
+        } else {
+          return;
+        }
         if (!$("editor").open) $("editor").showModal();
         input.focus();
         input.select();
@@ -758,7 +1036,15 @@
         const v = $("amount").valueAsNumber;
         if (!Number.isFinite(v)) return;
         $("editor").close();
-        refresh(editing, v);
+        if (editing === "chrome-ws") {
+          refreshChrome("chrome-policy", {
+            workingSetMaxMiB: Math.max(0, Math.round(v)),
+          });
+        } else if (editing === "chrome-cpu") {
+          refreshChrome("chrome-policy", { cpuPercent: v });
+        } else {
+          refresh(editing, v);
+        }
       };
       for (const [id, values] of [
         ["cpu", [10, 20, 35, 50, 75, 100]],
@@ -777,6 +1063,80 @@
           } else refresh(id, +sel.value);
         };
       }
+      for (const [v, label] of [
+        [1, "极低 (1)"],
+        [2, "低 (2)"],
+        [3, "中 (3)"],
+        [4, "低于正常 (4)"],
+        [5, "正常 (5)"],
+      ]) {
+        $("chromeMemPrio").add(new Option(label, v));
+      }
+      $("chromeMemPrio").onchange = () =>
+        refreshChrome("chrome-policy", {
+          memoryPriority: Number($("chromeMemPrio").value),
+        });
+      for (const [v, label] of [
+        ["idle", "空闲"],
+        ["below_normal", "低于正常"],
+        ["normal", "正常"],
+      ]) {
+        $("chromeCPUPrio").add(new Option(label, v));
+      }
+      $("chromeCPUPrio").onchange = () =>
+        refreshChrome("chrome-policy", {
+          cpuPriority: $("chromeCPUPrio").value,
+        });
+      for (const v of [0, 256, 384, 512, 768, 1024]) {
+        $("chromeWS").add(new Option(v ? v + " MiB" : "不限", v));
+      }
+      $("chromeWS").add(new Option("自定义…", "custom"));
+      $("chromeWS").onchange = () => {
+        const sel = $("chromeWS");
+        if (sel.value === "custom") {
+          sel.value = String(state?.Chrome?.workingSetMaxMiB ?? 0);
+          edit("chrome-ws");
+        } else {
+          refreshChrome("chrome-policy", {
+            workingSetMaxMiB: Number(sel.value),
+          });
+        }
+      };
+      for (const v of [100, 10, 20, 35, 50]) {
+        $("chromeCPU").add(new Option(v === 100 ? "不限 (100%)" : v + "%", v));
+      }
+      $("chromeCPU").add(new Option("自定义…", "custom"));
+      $("chromeCPU").onchange = () => {
+        const sel = $("chromeCPU");
+        if (sel.value === "custom") {
+          sel.value = String(state?.Chrome?.cpuPercent ?? 100);
+          edit("chrome-cpu");
+        } else {
+          refreshChrome("chrome-policy", { cpuPercent: Number(sel.value) });
+        }
+      };
+      $("chromeToggle").onclick = () =>
+        state?.Chrome &&
+        refreshChrome("chrome-policy", { enabled: !state.Chrome.enabled });
+      $("chromeEco").onclick = () =>
+        state?.Chrome &&
+        refreshChrome("chrome-policy", { ecoQoS: !state.Chrome.ecoQoS });
+      $("chromeHardWS").onclick = () =>
+        state?.Chrome &&
+        refreshChrome("chrome-policy", {
+          hardWorkingSet: !state.Chrome.hardWorkingSet,
+        });
+      $("chromeTrim").onclick = async () => {
+        const btn = $("chromeTrim");
+        btn.disabled = true;
+        btn.textContent = "释放中…";
+        try {
+          await refreshChrome("trim-chrome");
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "立即释放物理内存";
+        }
+      };
       $("release").onclick = () => refresh("off");
       $("toggle").onclick = () => state && refresh(state.Active ? "off" : "on");
       refresh();

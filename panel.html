@@ -292,30 +292,124 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 12px;
+        gap: 10px;
         flex-wrap: wrap;
       }
       .chrome-title {
         display: flex;
-        align-items: baseline;
-        gap: 10px;
+        align-items: center;
+        gap: 8px;
         flex-wrap: wrap;
+      }
+      .pill {
+        border-radius: 999px;
+        padding: 2px 8px;
+        font-size: 11px;
+        font-weight: 600;
+      }
+      .pill.custom {
+        background: #f5ebdc;
+        color: #8b5617;
+      }
+      .pill.link {
+        background: #dff2eb;
+        color: #126b58;
       }
       .chrome-hint {
         font-size: 12px;
         color: var(--muted);
       }
-      .chrome-actions {
+      .preset-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+        margin-top: 12px;
+      }
+      .preset {
+        text-align: left;
+        border: 1px solid var(--line);
+        background: #f7faf7;
+        color: var(--ink);
+        border-radius: 11px;
+        padding: 10px 13px;
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        transition:
+          border-color 0.14s ease,
+          background-color 0.14s ease,
+          box-shadow 0.14s ease;
+      }
+      .preset:hover:not(:disabled) {
+        border-color: #8fb4a7;
+        background: #f0f7f3;
+      }
+      .preset.active {
+        border-color: #126b58;
+        background: #e6f4ee;
+        box-shadow: 0 0 0 1px #126b5822;
+      }
+      .preset:disabled {
+        opacity: 0.65;
+        cursor: wait;
+      }
+      .preset-top {
         display: flex;
         align-items: center;
-        gap: 10px;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .preset-name {
+        font:
+          650 13px "Segoe UI",
+          "Microsoft YaHei UI",
+          sans-serif;
+        color: var(--ink);
+      }
+      .preset.active .preset-name {
+        color: #0e5848;
+      }
+      .preset-badge {
+        font-size: 10px;
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: #e3ece7;
+        color: #4b655c;
+        white-space: nowrap;
+      }
+      .preset.active .preset-badge {
+        background: #126b58;
+        color: #ffffff;
+      }
+      .preset-desc {
+        font-size: 11px;
+        color: var(--muted);
+        line-height: 1.4;
+      }
+      .chrome-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-top: 12px;
+        padding-top: 11px;
+        border-top: 1px solid #e5ebe5;
+      }
+      .chrome-link {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        font-size: 12px;
+        color: var(--ink);
       }
       .btn {
         border: 1px solid var(--line);
         background: #edf2ed;
         color: var(--ink);
         border-radius: 7px;
-        padding: 5px 11px;
+        padding: 5px 12px;
         font:
           600 12px "Segoe UI",
           sans-serif;
@@ -328,21 +422,6 @@
         opacity: 0.6;
         cursor: wait;
       }
-      .chrome-controls {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 0 22px;
-        margin-top: 11px;
-        border-top: 1px solid #e5ebe5;
-      }
-      .chrome-controls.off {
-        opacity: 0.72;
-      }
-      .chrome-controls .field {
-        border-top: 0;
-        border-bottom: 1px solid #eef2ee;
-        padding: 9px 0;
-      }
       .chrome-note {
         margin-top: 10px;
         padding: 7px 11px;
@@ -350,6 +429,49 @@
         background: #e8f3ee;
         color: #155949;
         font-size: 12px;
+      }
+      .adv {
+        margin-top: 10px;
+        border-top: 1px solid #e5ebe5;
+      }
+      .adv > summary {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 9px 2px 2px;
+        border-top: 0;
+        background: transparent;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--muted);
+        cursor: pointer;
+        list-style: none;
+      }
+      .adv > summary:hover {
+        background: transparent;
+        color: var(--ink);
+      }
+      .adv > summary:after {
+        content: "›";
+        color: #778782;
+        font-size: 14px;
+      }
+      .adv[open] > summary:after {
+        transform: rotate(90deg);
+      }
+      .chrome-controls {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0 22px;
+        margin-top: 6px;
+      }
+      .chrome-controls.off {
+        opacity: 0.72;
+      }
+      .chrome-controls .field {
+        border-top: 0;
+        border-bottom: 1px solid #eef2ee;
+        padding: 8px 0;
       }
       .sub {
         padding: 6px 16px 10px;
@@ -423,11 +545,12 @@
         .card:not(.chrome-card) .hint {
           margin: 0;
         }
-        .chrome-controls {
+        .chrome-controls,
+        .preset-grid {
           grid-template-columns: 1fr;
         }
         .cols,
-        summary {
+        .apps summary {
           grid-template-columns: minmax(
               110px,
               1.25fr
@@ -468,8 +591,11 @@
         .rhead {
           padding: 8px 17px;
         }
-        summary {
+        .apps summary {
           padding: 7px 17px;
+        }
+        .preset {
+          padding: 7px 10px;
         }
         .cols {
           padding: 5px 17px;
@@ -598,59 +724,68 @@
         <div class="chrome-head">
           <div class="chrome-title">
             <h2>流水线 Chrome 后台治理</h2>
-            <span class="chrome-hint" id="chromeText">正在读取策略</span>
+            <span class="pill custom" id="chromeCustomBadge" hidden>自定义</span>
+            <span class="pill link" id="chromeLinkBadge" hidden>游戏模式联动中</span>
           </div>
-          <div class="chrome-actions">
-            <button type="button" id="chromeTrim" class="btn">
-              立即释放物理内存
-            </button>
-            <button
-              type="button"
-              id="chromeToggle"
-              class="mode"
-              role="switch"
-              aria-label="流水线 Chrome 后台治理"
-              aria-checked="true"
-            ></button>
-          </div>
+          <span class="chrome-hint" id="chromeText">正在读取策略</span>
         </div>
-        <div class="chrome-controls" id="chromeControls">
-          <label class="field"
-            >内存优先级<select id="chromeMemPrio"></select
-          ></label>
-          <label class="field"
-            >CPU 优先级<select id="chromeCPUPrio"></select
-          ></label>
-          <label class="field"
-            >单进程物理内存上限<select id="chromeWS"></select
-          ></label>
-          <label class="field"
-            >CPU 百分比上限<select id="chromeCPU"></select
-          ></label>
-          <div class="field">
-            <span>效率模式 (EcoQoS)</span>
+        <div class="preset-grid" id="chromePresets"></div>
+        <div class="chrome-bar">
+          <div class="chrome-link">
             <button
               type="button"
-              id="chromeEco"
+              id="chromeGameLink"
               class="mode"
               role="switch"
-              aria-label="Chrome 效率模式"
+              aria-label="游戏模式时自动极致让路"
               aria-checked="true"
             ></button>
+            <span id="chromeGameLinkLabel">游戏模式时自动极致让路</span>
           </div>
-          <div class="field">
-            <span>物理工作集硬上限</span>
-            <button
-              type="button"
-              id="chromeHardWS"
-              class="mode"
-              role="switch"
-              aria-label="物理工作集硬上限"
-              aria-checked="true"
-            ></button>
-          </div>
+          <button type="button" id="chromeTrim" class="btn">
+            立即释放物理内存
+          </button>
         </div>
         <p class="chrome-note" id="chromeTrimNote" hidden></p>
+        <details class="adv" id="chromeAdv">
+          <summary>高级细调</summary>
+          <div class="chrome-controls" id="chromeControls">
+            <label class="field"
+              >内存优先级<select id="chromeMemPrio"></select
+            ></label>
+            <label class="field"
+              >CPU 优先级<select id="chromeCPUPrio"></select
+            ></label>
+            <label class="field"
+              >单进程物理内存上限<select id="chromeWS"></select
+            ></label>
+            <label class="field"
+              >CPU 百分比上限<select id="chromeCPU"></select
+            ></label>
+            <div class="field">
+              <span>效率模式 (EcoQoS)</span>
+              <button
+                type="button"
+                id="chromeEco"
+                class="mode"
+                role="switch"
+                aria-label="Chrome 效率模式"
+                aria-checked="true"
+              ></button>
+            </div>
+            <div class="field">
+              <span>物理工作集硬上限</span>
+              <button
+                type="button"
+                id="chromeHardWS"
+                class="mode"
+                role="switch"
+                aria-label="物理工作集硬上限"
+                aria-checked="true"
+              ></button>
+            </div>
+          </div>
+        </details>
       </section>
       <section class="apps">
         <div class="rhead">
@@ -694,8 +829,36 @@
       const displayNames = {
         PipelineChrome: "流水线 Chrome",
       };
+      const defaultPresets = [
+        {
+          id: "balanced",
+          name: "省心低优",
+          summary: "低内存/CPU 优先级 + EcoQoS，挂机不卡前台",
+          autoTrim: false,
+        },
+        {
+          id: "saver",
+          name: "强力省内存",
+          summary: "极低内存优先级 + 384 MiB 工作集硬上限 + 自动压内存",
+          autoTrim: true,
+        },
+        {
+          id: "gaming",
+          name: "游戏极致让路",
+          summary: "极低内存 + Idle + EcoQoS + 256 MiB 上限 + CPU≤15%",
+          autoTrim: true,
+        },
+        {
+          id: "off",
+          name: "关闭（原速）",
+          summary: "暂停 Chrome 降权，全部还原为系统默认",
+          autoTrim: false,
+        },
+      ];
       let state,
         busy = false,
+        switchingPreset = false,
+        renderedPresetSig = "",
         trimTimer = 0;
       function el(tag, txt, cls) {
         const n = document.createElement(tag);
@@ -703,7 +866,17 @@
         if (cls) n.className = cls;
         return n;
       }
-      function chromeSummaryTag(c) {
+      function presetNameById(id) {
+        const list =
+          state?.ChromePresets?.length ? state.ChromePresets : defaultPresets;
+        const found = list.find((item) => item.id === id);
+        if (found) return found.name;
+        return id === "custom" ? "自定义" : id;
+      }
+      function chromeSummaryTag(c, preset) {
+        if (preset === "balanced") return "省心低优";
+        if (preset === "saver") return "强力省内存";
+        if (preset === "gaming") return "极致让路";
         const mem = { 1: "极低", 2: "低优", 3: "中优", 4: "降权", 5: "正常" };
         let tag = mem[c.memoryPriority] || "低优";
         if (c.workingSetMaxMiB > 0 || c.cpuPercent < 100) tag += "·受限";
@@ -715,7 +888,6 @@
         const mem = { 1: "极低", 2: "低", 3: "中", 4: "低于正常", 5: "正常" };
         const cpu = { idle: "空闲", below_normal: "低于正常", normal: "正常" };
         const parts = [
-          "默认免重启生效",
           "内存 " + (mem[c.memoryPriority] || c.memoryPriority),
           "CPU " + (cpu[c.cpuPriority] || c.cpuPriority),
         ];
@@ -741,32 +913,95 @@
         }
         sel.value = String(v);
       }
-      function showTrim(t) {
+      function showChromeNote(text, ms = 10000) {
         const note = $("chromeTrimNote");
         if (trimTimer) clearTimeout(trimTimer);
-        if (t.processes === 0) {
-          note.textContent = "当前未检测到流水线 Chrome 进程。";
-        } else {
-          const freed = Math.max(0, t.beforeGiB - t.afterGiB);
-          let text =
-            "已压低 " +
-            t.trimmed +
-            "/" +
-            t.processes +
-            " 个进程物理内存：" +
-            t.beforeGiB.toFixed(2) +
-            " GiB → " +
-            t.afterGiB.toFixed(2) +
-            " GiB（释放 " +
-            freed.toFixed(2) +
-            " GiB）";
-          if (t.errors > 0) text += " · 跳过 " + t.errors + " 个";
-          note.textContent = text;
-        }
+        note.textContent = text;
         note.hidden = false;
         trimTimer = setTimeout(() => {
           note.hidden = true;
-        }, 10000);
+        }, ms);
+      }
+      function showTrim(t, prefix = "") {
+        const head = prefix ? prefix + " · " : "";
+        if (t.processes === 0) {
+          showChromeNote(head + "当前未检测到流水线 Chrome 进程。");
+          return;
+        }
+        const freed = Math.max(0, t.beforeGiB - t.afterGiB);
+        let text =
+          head +
+          "物理内存 " +
+          t.beforeGiB.toFixed(2) +
+          " GiB → " +
+          t.afterGiB.toFixed(2) +
+          " GiB（释放 " +
+          freed.toFixed(2) +
+          " GiB，" +
+          t.trimmed +
+          "/" +
+          t.processes +
+          " 进程）";
+        if (t.errors > 0) text += " · 跳过 " + t.errors + " 个";
+        showChromeNote(text);
+      }
+      function renderPresets(presets, activePreset) {
+        const list = presets && presets.length ? presets : defaultPresets;
+        const sig = list.map((p) => p.id + ":" + p.name + ":" + p.summary).join("|");
+        const grid = $("chromePresets");
+        if (sig !== renderedPresetSig) {
+          renderedPresetSig = sig;
+          grid.replaceChildren();
+          for (const item of list) {
+            const btn = el("button", "", "preset");
+            btn.type = "button";
+            btn.dataset.preset = item.id;
+            const top = el("div", "", "preset-top");
+            top.append(
+              el("span", item.name, "preset-name"),
+              el("span", item.autoTrim ? "自动压内存" : "", "preset-badge"),
+            );
+            btn.append(top, el("span", item.summary, "preset-desc"));
+            btn.onclick = () => selectPreset(item.id, item.name);
+            grid.append(btn);
+          }
+        }
+        for (const btn of grid.querySelectorAll(".preset")) {
+          const id = btn.dataset.preset;
+          const spec = list.find((x) => x.id === id);
+          const isActive = id === activePreset;
+          btn.classList.toggle("active", isActive);
+          btn.setAttribute("aria-pressed", String(isActive));
+          btn.disabled = switchingPreset;
+          const badge = btn.querySelector(".preset-badge");
+          if (badge) {
+            const txt = isActive
+              ? "当前"
+              : spec && spec.autoTrim
+                ? "自动压内存"
+                : "";
+            badge.textContent = txt;
+            badge.hidden = !txt;
+          }
+        }
+      }
+      async function selectPreset(id, name) {
+        if (switchingPreset) return;
+        switchingPreset = true;
+        for (const b of $("chromePresets").querySelectorAll(".preset"))
+          b.disabled = true;
+        try {
+          const r = await refreshChrome("chrome-preset", id, {
+            trimPrefix: "已切换为" + name,
+          });
+          if (r && !r.Error && !r.Trim) {
+            showChromeNote("已切换为" + name, 5000);
+          }
+        } finally {
+          switchingPreset = false;
+          for (const b of $("chromePresets").querySelectorAll(".preset"))
+            b.disabled = false;
+        }
       }
       function plot(canvas, points, key, color, max, now) {
         const r = canvas.getBoundingClientRect(),
@@ -836,28 +1071,38 @@
           : "观察中 · 配额未启用";
         setCustomSelect("cpu", s.Quota.CPU, (v) => v + "%");
         setCustomSelect("memory", s.Quota.MemoryGiB, (v) => v + " GiB");
-        const ch = s.Chrome;
-        if (ch) {
-          $("chromeToggle").setAttribute(
-            "aria-checked",
-            String(Boolean(ch.enabled)),
-          );
+        const savedCh = s.Chrome;
+        const effCh = s.ChromeEffective || s.Chrome;
+        const activePreset = s.ChromePreset || (effCh && !effCh.enabled ? "off" : "balanced");
+        renderPresets(s.ChromePresets, activePreset);
+        $("chromeCustomBadge").hidden = activePreset !== "custom";
+        $("chromeLinkBadge").hidden = !s.ChromeOverridden;
+        if (savedCh) {
+          const linked =
+            savedCh.gameModePreset !== "none" && savedCh.gameModePreset !== "";
+          $("chromeGameLink").setAttribute("aria-checked", String(linked));
+          $("chromeGameLinkLabel").textContent =
+            savedCh.gameModePreset === "saver"
+              ? "游戏模式时自动强力省内存"
+              : "游戏模式时自动极致让路";
+        }
+        if (effCh) {
           $("chromeEco").setAttribute(
             "aria-checked",
-            String(Boolean(ch.ecoQoS)),
+            String(Boolean(effCh.ecoQoS)),
           );
           $("chromeHardWS").setAttribute(
             "aria-checked",
-            String(Boolean(ch.hardWorkingSet)),
+            String(Boolean(effCh.hardWorkingSet)),
           );
-          $("chromeControls").classList.toggle("off", !ch.enabled);
-          $("chromeText").textContent = chromeHintText(ch);
-          $("chromeMemPrio").value = String(ch.memoryPriority);
-          $("chromeCPUPrio").value = ch.cpuPriority;
-          setCustomSelect("chromeWS", ch.workingSetMaxMiB, (v) =>
+          $("chromeControls").classList.toggle("off", !effCh.enabled);
+          $("chromeText").textContent = chromeHintText(effCh);
+          $("chromeMemPrio").value = String(effCh.memoryPriority);
+          $("chromeCPUPrio").value = effCh.cpuPriority;
+          setCustomSelect("chromeWS", effCh.workingSetMaxMiB, (v) =>
             v ? v + " MiB" : "不限",
           );
-          setCustomSelect("chromeCPU", ch.cpuPercent, (v) =>
+          setCustomSelect("chromeCPU", effCh.cpuPercent, (v) =>
             v === 100 ? "不限 (100%)" : v + "%",
           );
         }
@@ -916,13 +1161,13 @@
           let statusText = "仅观察",
             statusActive = false;
           if (isChrome) {
-            if (ch && ch.enabled) {
+            if (effCh && effCh.enabled) {
               statusText =
                 g.Managed +
                 "/" +
                 g.Processes.length +
                 " " +
-                chromeSummaryTag(ch);
+                chromeSummaryTag(effCh, activePreset);
               statusActive = g.Managed > 0;
             }
           } else if (s.Active) {
@@ -953,27 +1198,34 @@
           .replaceChildren(...un.map(detailRow));
       }
       let queue = Promise.resolve();
-      function refresh(action = "state", value = 0) {
+      function refresh(action = "state", value = 0, opts = {}) {
         if (action === "state" && busy) return;
         queue = queue.then(() =>
-          sync(() => control("__PANEL_KEY__", action, value)),
+          sync(() => control("__PANEL_KEY__", action, value), opts),
         );
         return queue;
       }
-      function refreshChrome(action, patch = null) {
-        const payload = patch ? JSON.stringify(patch) : "";
+      function refreshChrome(action, payloadObj = null, opts = {}) {
+        let payload = "";
+        if (typeof payloadObj === "string") payload = payloadObj;
+        else if (payloadObj) payload = JSON.stringify(payloadObj);
         queue = queue.then(() =>
-          sync(() => controlChrome("__PANEL_KEY__", action, payload)),
+          sync(() => controlChrome("__PANEL_KEY__", action, payload), opts),
         );
         return queue;
       }
-      async function sync(call) {
+      async function sync(call, opts = {}) {
         busy = true;
         try {
           let r = await call();
           render(r.Data);
           if (r.Edit) edit(r.Edit);
-          if (r.Trim) showTrim(r.Trim);
+          if (r.Trim) {
+            const prefix =
+              opts.trimPrefix ||
+              (r.Data?.ChromeOverridden ? "游戏模式已联动" + presetNameById(r.Data.ChromePreset) : "");
+            showTrim(r.Trim, prefix);
+          }
           let err = r.Error || r.Data.Problem;
           $("error").hidden = !err;
           $("error").textContent = err;
@@ -990,6 +1242,7 @@
         if (!state) return;
         editing = id;
         const input = $("amount");
+        const effCh = state.ChromeEffective || state.Chrome;
         if (id === "cpu") {
           $("editTitle").textContent = "自定义 CPU 上限";
           $("editLabel").textContent = "整组 CPU（%）";
@@ -1014,7 +1267,7 @@
           input.min = "0";
           input.max = "262144";
           input.step = "1";
-          input.value = state.Chrome ? state.Chrome.workingSetMaxMiB : 0;
+          input.value = effCh ? effCh.workingSetMaxMiB : 0;
         } else if (id === "chrome-cpu") {
           $("editTitle").textContent = "自定义 Chrome CPU 上限";
           $("editLabel").textContent = "流水线 Chrome CPU 上限（%）";
@@ -1022,7 +1275,7 @@
           input.min = "0.01";
           input.max = "100";
           input.step = "0.01";
-          input.value = state.Chrome ? state.Chrome.cpuPercent : 100;
+          input.value = effCh ? effCh.cpuPercent : 100;
         } else {
           return;
         }
@@ -1094,7 +1347,8 @@
       $("chromeWS").onchange = () => {
         const sel = $("chromeWS");
         if (sel.value === "custom") {
-          sel.value = String(state?.Chrome?.workingSetMaxMiB ?? 0);
+          const effCh = state?.ChromeEffective || state?.Chrome;
+          sel.value = String(effCh?.workingSetMaxMiB ?? 0);
           edit("chrome-ws");
         } else {
           refreshChrome("chrome-policy", {
@@ -1109,29 +1363,42 @@
       $("chromeCPU").onchange = () => {
         const sel = $("chromeCPU");
         if (sel.value === "custom") {
-          sel.value = String(state?.Chrome?.cpuPercent ?? 100);
+          const effCh = state?.ChromeEffective || state?.Chrome;
+          sel.value = String(effCh?.cpuPercent ?? 100);
           edit("chrome-cpu");
         } else {
           refreshChrome("chrome-policy", { cpuPercent: Number(sel.value) });
         }
       };
-      $("chromeToggle").onclick = () =>
-        state?.Chrome &&
-        refreshChrome("chrome-policy", { enabled: !state.Chrome.enabled });
-      $("chromeEco").onclick = () =>
-        state?.Chrome &&
-        refreshChrome("chrome-policy", { ecoQoS: !state.Chrome.ecoQoS });
-      $("chromeHardWS").onclick = () =>
-        state?.Chrome &&
+      $("chromeGameLink").onclick = () => {
+        if (!state?.Chrome) return;
+        const linked =
+          state.Chrome.gameModePreset !== "none" &&
+          state.Chrome.gameModePreset !== "";
         refreshChrome("chrome-policy", {
-          hardWorkingSet: !state.Chrome.hardWorkingSet,
+          gameModePreset: linked ? "none" : "gaming",
         });
+      };
+      $("chromeEco").onclick = () => {
+        const effCh = state?.ChromeEffective || state?.Chrome;
+        if (!effCh) return;
+        refreshChrome("chrome-policy", { ecoQoS: !effCh.ecoQoS });
+      };
+      $("chromeHardWS").onclick = () => {
+        const effCh = state?.ChromeEffective || state?.Chrome;
+        if (!effCh) return;
+        refreshChrome("chrome-policy", {
+          hardWorkingSet: !effCh.hardWorkingSet,
+        });
+      };
       $("chromeTrim").onclick = async () => {
         const btn = $("chromeTrim");
         btn.disabled = true;
         btn.textContent = "释放中…";
         try {
-          await refreshChrome("trim-chrome");
+          await refreshChrome("trim-chrome", null, {
+            trimPrefix: "手动释放物理内存",
+          });
         } finally {
           btn.disabled = false;
           btn.textContent = "立即释放物理内存";
@@ -1139,6 +1406,7 @@
       };
       $("release").onclick = () => refresh("off");
       $("toggle").onclick = () => state && refresh(state.Active ? "off" : "on");
+      renderPresets(defaultPresets, "balanced");
       refresh();
       setInterval(() => refresh(), 1500);
     </script>

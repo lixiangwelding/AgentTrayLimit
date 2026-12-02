@@ -29,6 +29,7 @@ type command struct {
 	Action string             `json:"Action"`
 	Value  float64            `json:"Value,omitempty"`
 	Chrome *chromePolicyPatch `json:"Chrome,omitempty"`
+	Preset string             `json:"Preset,omitempty"`
 }
 type reply struct {
 	Data  view              `json:"Data"`
@@ -99,9 +100,29 @@ func runPanel() {
 			return reply{}, fmt.Errorf("unrecognized panel")
 		}
 		cmd := command{Action: action}
-		if strings.TrimSpace(patchJSON) != "" {
+		trimmed := strings.TrimSpace(patchJSON)
+		if action == "chrome-preset" {
+			switch {
+			case strings.HasPrefix(trimmed, "{"):
+				var body struct {
+					Preset string `json:"preset"`
+				}
+				if err := json.Unmarshal([]byte(trimmed), &body); err != nil {
+					return reply{}, fmt.Errorf("无效 Chrome 预置参数: %w", err)
+				}
+				cmd.Preset = strings.TrimSpace(body.Preset)
+			case strings.HasPrefix(trimmed, "\""):
+				var s string
+				if err := json.Unmarshal([]byte(trimmed), &s); err != nil {
+					return reply{}, fmt.Errorf("无效 Chrome 预置参数: %w", err)
+				}
+				cmd.Preset = strings.TrimSpace(s)
+			default:
+				cmd.Preset = trimmed
+			}
+		} else if trimmed != "" {
 			var patch chromePolicyPatch
-			if err := json.Unmarshal([]byte(patchJSON), &patch); err != nil {
+			if err := json.Unmarshal([]byte(trimmed), &patch); err != nil {
 				return reply{}, fmt.Errorf("无效 Chrome 策略参数: %w", err)
 			}
 			cmd.Chrome = &patch

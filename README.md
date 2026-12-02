@@ -13,9 +13,17 @@ Windows 通知区域里的 AI 后台资源控制器。勾选「游戏模式」�
 
 ## 流水线 Chrome 免重启后台治理
 
-面向本地自动化/AI 视频流水线拉起的多实例 Chrome（归类为 `PipelineChrome`），无需重启任何运行中的浏览器即可生效，并与 AI Agent 的共享配额完全隔离：
+面向本地自动化/AI 视频流水线拉起的多实例 Chrome（归类为 `PipelineChrome`），无需重启任何运行中的浏览器即可生效，并与 AI Agent 的共享配额完全隔离。托盘菜单与资源面板默认提供 **4 档一键预置模式**（高级参数收进折叠区/子菜单，日常无需逐项微调）：
 
-- **默认后台低优 + 效率模式**：启动后默认开启（独立于游戏模式），自动为匹配进程施加低内存优先级（默认 2=低）、低于正常 CPU 优先级（`below_normal`）及 Windows 效率模式（EcoQoS），并定时巡检以防止浏览器自身改回优先级；关闭治理时将已托管进程完整还原为正常优先级。
+| 预置 ID | 名称 | 核心策略 | 自动 Trim | 适用场景 |
+| --- | --- | --- | --- | --- |
+| `balanced` | 省心低优（默认） | 内存优先级 2（低）、CPU `below_normal`、EcoQoS、工作集不限、CPU 不限 | 否 | 后台常驻挂机不卡前台 |
+| `saver` | 强力省内存 | 内存优先级 1（极低）、CPU `below_normal`、EcoQoS、单进程工作集硬上限 384 MiB、CPU 不限 | 是 | 物理内存吃紧、批量释放内存 |
+| `gaming` | 游戏极致让路 | 内存优先级 1（极低）、CPU `idle`、EcoQoS、单进程工作集硬上限 256 MiB、CPU ≤ 15% | 是 | 打游戏或高负载前台极致让路 |
+| `off` | 关闭（原速） | 暂停 Chrome 降权，全部还原为系统默认（内存优先级 5、CPU `normal`、关闭 EcoQoS、解除上限） | 否 | 临时需要流水线 Chrome 满速运行 |
+
+- **游戏模式自动联动（`gameModePreset`）**：默认开启游戏模式联动（`gameModePreset="gaming"`，可改为 `saver` 或 `none`）。勾选「游戏模式」时，流水线 Chrome 自动临时切入对应高强度预置并执行一次物理内存释放；关闭游戏模式后自动恢复回用户保存的常态档位（如「省心低优」）。若游戏模式期间手动切档或微调细项，本次以手动选择为准，下次开关游戏模式自动恢复联动。
+- **默认后台低优 + 定时巡检**：启动后默认运行在「省心低优」（独立于游戏模式），并定时巡检新开进程及被浏览器自身改回的优先级；切至「关闭（原速）」时将已托管进程完整还原为正常优先级。
 - **按 `--user-data-dir` 精准隔离**：通过只读检查 `chrome.exe` 启动参数中的 `--user-data-dir` 关键词（默认匹配 `gflow-cli`、`flowbrowser`、`ai视频流水线`，支持自定义）识别流水线主进程，并由其渲染器、GPU、工具等全部子进程自动继承归属；日常浏览用的普通 Chrome 不会被匹配，也不会误报进「待核实」列表。
 - **物理内存工作集上限与一键释放（防崩页）**：**绝不对 Chrome 施加易引发 V8 OOM / 标签页崩溃的提交内存硬上限（`JOB_OBJECT_LIMIT_JOB_MEMORY`）**；而是通过降低内存优先级、按需设置单进程物理内存工作集上限（`workingSetMaxMiB`，支持硬/软工作集上限，0 表示不限）以及「立即压低 Chrome 物理内存」（Working Set Trim）让闲置页平滑换出，在不崩页的前提下释放物理内存。
 - **沙箱子进程透明支持 CPU 百分比封顶**：可选配置 `0.01%–100%` 的 CPU 上限（100% 表示不限）。对于已运行在 Chrome 自身沙箱 Job 中的子进程，自动透明回退为每进程独立嵌套子 Job 施加 CPU 封顶，免重启即可生效并在解除或退出时自动释放句柄。
@@ -53,12 +61,13 @@ Claude Desktop 和 Antigravity 的 MCP 配置可以在现有 `mcpServers` 中加
 
 | 工具 | 用途 |
 | --- | --- |
-| agent_status | 查询当前模式、共享配额、流水线 Chrome 策略（`chromePolicy`）、合计用量及每个应用的识别/限速数与私有提交/物理工作集内存 |
+| agent_status | 查询当前模式、共享配额、流水线 Chrome 当前档位与生效策略（`chromePreset` / `chromePolicy` / `chromeEffectivePolicy` / `chromeOverriddenByGameMode` / `chromePresets`）、合计用量及每个应用的识别/限速数与私有提交/物理工作集内存 |
 | agent_processes | 按应用（`Codex`、`Claude`、`Antigravity`、`ChatGPT`、`PipelineChrome`）或 `unconfirmed` 分页查询 PID 和归属证据 |
-| set_game_mode | 开启或关闭 AI Agent 游戏模式 |
+| set_game_mode | 开启或关闭 AI Agent 游戏模式；开启时按 `gameModePreset` 自动联动流水线 Chrome 预置并在触发自动 Trim 时附带释放统计，关闭时恢复常态档位 |
 | set_cpu_limit | 更改 AI Agent 整组 CPU 百分比 |
 | set_memory_limit | 更改 AI Agent 共享提交内存上限，0 表示不限 |
-| set_chrome_policy | 增量调整流水线 Chrome 免重启治理策略（开关、内存优先级 1–5、CPU 优先级、EcoQoS、单进程物理内存上限 MiB、硬/软上限、CPU 百分比上限、`--user-data-dir` 关键词） |
+| set_chrome_preset | 一键切换流水线 Chrome 4 档预置模式（`balanced` / `saver` / `gaming` / `off`），`saver` 与 `gaming` 自动触发物理内存 Trim 并返回释放统计 |
+| set_chrome_policy | 高级细调流水线 Chrome 免重启治理策略（开关、内存优先级 1–5、CPU 优先级、EcoQoS、单进程物理内存上限 MiB、硬/软上限、CPU 百分比上限、`--user-data-dir` 关键词、游戏模式联动 `gameModePreset`） |
 | trim_chrome_memory | 立即压低所有已识别流水线 Chrome 进程的物理内存工作集（不重启进程、不影响日常 Chrome），返回释放统计与最新状态 |
 
 ## 构建

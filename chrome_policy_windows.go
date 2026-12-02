@@ -14,6 +14,12 @@ import (
 const (
 	chromeSharedJobName = "Local\\AgentTrayLimit.Chrome.v1"
 
+	chromePresetBalanced = "balanced"
+	chromePresetSaver    = "saver"
+	chromePresetGaming   = "gaming"
+	chromePresetOff      = "off"
+	chromePresetCustom   = "custom"
+
 	processMemoryPriorityClass  = 0
 	processPowerThrottlingClass = 4
 
@@ -63,6 +69,20 @@ type processMemoryCounters struct {
 	PeakPagefileUsage          uintptr
 }
 
+type chromePresetSpec struct {
+	ID               string  `json:"id"`
+	Name             string  `json:"name"`
+	Summary          string  `json:"summary"`
+	AutoTrim         bool    `json:"autoTrim"`
+	Enabled          bool    `json:"enabled"`
+	MemoryPriority   uint32  `json:"memoryPriority"`
+	CPUPriority      string  `json:"cpuPriority"`
+	EcoQoS           bool    `json:"ecoQoS"`
+	WorkingSetMaxMiB uint64  `json:"workingSetMaxMiB"`
+	HardWorkingSet   bool    `json:"hardWorkingSet"`
+	CPUPercent       float64 `json:"cpuPercent"`
+}
+
 type chromePolicy struct {
 	Enabled          bool     `json:"enabled"`
 	MemoryPriority   uint32   `json:"memoryPriority"`   // 1=极低(VeryLow), 2=低(Low), 3=中(Medium), 4=低于正常, 5=正常
@@ -72,6 +92,7 @@ type chromePolicy struct {
 	HardWorkingSet   bool     `json:"hardWorkingSet"`   // true=QUOTA_LIMITS_HARDWS_MAX_ENABLE, false=软上限
 	CPUPercent       float64  `json:"cpuPercent"`       // 0.01..100，100 表示不限 CPU 百分比
 	DirPatterns      []string `json:"dirPatterns,omitempty"`
+	GameModePreset   string   `json:"gameModePreset,omitempty"` // "gaming" | "saver" | "none"
 }
 
 type chromePolicyPatch struct {
@@ -83,6 +104,7 @@ type chromePolicyPatch struct {
 	HardWorkingSet   *bool     `json:"hardWorkingSet,omitempty"`
 	CPUPercent       *float64  `json:"cpuPercent,omitempty"`
 	DirPatterns      *[]string `json:"dirPatterns,omitempty"`
+	GameModePreset   *string   `json:"gameModePreset,omitempty"`
 }
 
 type chromeProcessResult struct {
@@ -97,6 +119,124 @@ type chromeTrimResult struct {
 	BeforeGiB float64 `json:"beforeGiB"`
 	AfterGiB  float64 `json:"afterGiB"`
 	Errors    int     `json:"errors"`
+}
+
+func chromePresets() []chromePresetSpec {
+	return []chromePresetSpec{
+		{
+			ID:               chromePresetBalanced,
+			Name:             "省心低优",
+			Summary:          "低内存/CPU 优先级 + EcoQoS，挂机不卡前台",
+			AutoTrim:         false,
+			Enabled:          true,
+			MemoryPriority:   memoryPriorityLow,
+			CPUPriority:      "below_normal",
+			EcoQoS:           true,
+			WorkingSetMaxMiB: 0,
+			HardWorkingSet:   true,
+			CPUPercent:       100,
+		},
+		{
+			ID:               chromePresetSaver,
+			Name:             "强力省内存",
+			Summary:          "极低内存优先级 + 384 MiB 工作集硬上限 + 自动压内存",
+			AutoTrim:         true,
+			Enabled:          true,
+			MemoryPriority:   memoryPriorityVeryLow,
+			CPUPriority:      "below_normal",
+			EcoQoS:           true,
+			WorkingSetMaxMiB: 384,
+			HardWorkingSet:   true,
+			CPUPercent:       100,
+		},
+		{
+			ID:               chromePresetGaming,
+			Name:             "游戏极致让路",
+			Summary:          "极低内存 + Idle + EcoQoS + 256 MiB 上限 + CPU≤15%",
+			AutoTrim:         true,
+			Enabled:          true,
+			MemoryPriority:   memoryPriorityVeryLow,
+			CPUPriority:      "idle",
+			EcoQoS:           true,
+			WorkingSetMaxMiB: 256,
+			HardWorkingSet:   true,
+			CPUPercent:       15,
+		},
+		{
+			ID:               chromePresetOff,
+			Name:             "关闭（原速）",
+			Summary:          "暂停 Chrome 降权，全部还原为系统默认",
+			AutoTrim:         false,
+			Enabled:          false,
+			MemoryPriority:   memoryPriorityNormal,
+			CPUPriority:      "normal",
+			EcoQoS:           false,
+			WorkingSetMaxMiB: 0,
+			HardWorkingSet:   false,
+			CPUPercent:       100,
+		},
+	}
+}
+
+func chromePresetPolicy(id string, base chromePolicy) (chromePolicy, chromePresetSpec, error) {
+	normID := strings.ToLower(strings.TrimSpace(id))
+	for _, spec := range chromePresets() {
+		if spec.ID == normID {
+			baseNorm := base.normalized()
+			pol := chromePolicy{
+				Enabled:          spec.Enabled,
+				MemoryPriority:   spec.MemoryPriority,
+				CPUPriority:      spec.CPUPriority,
+				EcoQoS:           spec.EcoQoS,
+				WorkingSetMaxMiB: spec.WorkingSetMaxMiB,
+				HardWorkingSet:   spec.HardWorkingSet,
+				CPUPercent:       spec.CPUPercent,
+				DirPatterns:      baseNorm.DirPatterns,
+				GameModePreset:   baseNorm.GameModePreset,
+			}
+			return pol, spec, nil
+		}
+	}
+	return chromePolicy{}, chromePresetSpec{}, fmt.Errorf("未知 Chrome 预置模式 %q，仅支持 balanced、saver、gaming 或 off", id)
+}
+
+func matchChromePreset(p chromePolicy) string {
+	if !p.Enabled {
+		return chromePresetOff
+	}
+	norm := p.normalized()
+	for _, spec := range chromePresets() {
+		if !spec.Enabled {
+			continue
+		}
+		if norm.MemoryPriority != spec.MemoryPriority ||
+			norm.CPUPriority != spec.CPUPriority ||
+			norm.EcoQoS != spec.EcoQoS ||
+			norm.WorkingSetMaxMiB != spec.WorkingSetMaxMiB ||
+			math.Abs(norm.CPUPercent-spec.CPUPercent) > 1e-8 {
+			continue
+		}
+		if norm.WorkingSetMaxMiB > 0 && norm.HardWorkingSet != spec.HardWorkingSet {
+			continue
+		}
+		return spec.ID
+	}
+	return chromePresetCustom
+}
+
+func effectiveChromePolicy(saved chromePolicy, gaming bool) (chromePolicy, bool) {
+	mode := strings.ToLower(strings.TrimSpace(saved.GameModePreset))
+	if !gaming || mode == "" || mode == "none" {
+		return saved, false
+	}
+	if mode != chromePresetGaming && mode != chromePresetSaver {
+		return saved, false
+	}
+	eff, _, err := chromePresetPolicy(mode, saved)
+	if err != nil {
+		return saved, false
+	}
+	return eff, true
 }
 
 func defaultChromeDirPatterns() []string {
@@ -134,6 +274,7 @@ func defaultChromePolicy() chromePolicy {
 		HardWorkingSet:   true,
 		CPUPercent:       100,
 		DirPatterns:      defaultChromeDirPatterns(),
+		GameModePreset:   chromePresetGaming,
 	}
 }
 
@@ -150,6 +291,10 @@ func (p chromePolicy) normalized() chromePolicy {
 		out.CPUPercent = 100
 	}
 	out.DirPatterns = cleanChromeDirPatterns(out.DirPatterns)
+	out.GameModePreset = strings.ToLower(strings.TrimSpace(out.GameModePreset))
+	if out.GameModePreset == "" {
+		out.GameModePreset = chromePresetGaming
+	}
 	return out
 }
 
@@ -167,6 +312,11 @@ func (p chromePolicy) validate() error {
 	}
 	if p.WorkingSetMaxMiB != 0 && (p.WorkingSetMaxMiB < chromeWorkingSetMinMiB || p.WorkingSetMaxMiB > chromeWorkingSetMaxMiB) {
 		return fmt.Errorf("单进程物理内存上限请输入 0（不限）或 %d–%d MiB", chromeWorkingSetMinMiB, chromeWorkingSetMaxMiB)
+	}
+	switch p.GameModePreset {
+	case chromePresetGaming, chromePresetSaver, "none":
+	default:
+		return errors.New("游戏模式联动预置仅支持 gaming、saver 或 none")
 	}
 	return nil
 }
@@ -199,6 +349,9 @@ func (p chromePolicy) applyPatch(patch chromePolicyPatch) chromePolicy {
 	}
 	if patch.DirPatterns != nil {
 		out.DirPatterns = cleanChromeDirPatterns(*patch.DirPatterns)
+	}
+	if patch.GameModePreset != nil {
+		out.GameModePreset = strings.ToLower(strings.TrimSpace(*patch.GameModePreset))
 	}
 	return out
 }

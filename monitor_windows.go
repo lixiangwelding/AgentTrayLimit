@@ -25,22 +25,46 @@ type point struct {
 	ValidCPU bool
 }
 type view struct {
-	Active  bool
-	Quota   quota
-	Chrome  chromePolicy
-	Groups  []group
-	History []point
-	Unknown []detail
-	Problem string
+	Active           bool
+	Quota            quota
+	Chrome           chromePolicy
+	ChromePreset     string
+	ChromeEffective  chromePolicy
+	ChromeOverridden bool
+	ChromePresets    []chromePresetSpec
+	Groups           []group
+	History          []point
+	Unknown          []detail
+	Problem          string
 }
 type monitor struct {
 	view
-	before  map[uint32]process
-	last    time.Time
-	members map[uint32]process
+	before               map[uint32]process
+	last                 time.Time
+	members              map[uint32]process
+	chromeManualOverride bool
+}
+
+func (m *monitor) effectiveChrome() (chromePolicy, bool) {
+	if m.chromeManualOverride {
+		return m.Chrome, false
+	}
+	return effectiveChromePolicy(m.Chrome, m.Active)
+}
+
+func (m *monitor) syncChromeMeta() (chromePolicy, bool) {
+	eff, overridden := m.effectiveChrome()
+	m.ChromeEffective = eff
+	m.ChromeOverridden = overridden
+	m.ChromePreset = matchChromePreset(eff)
+	m.ChromePresets = chromePresets()
+	return eff, overridden
 }
 
 func (m *monitor) chromePatterns() []string {
+	if len(m.ChromeEffective.DirPatterns) > 0 {
+		return m.ChromeEffective.DirPatterns
+	}
 	if len(m.Chrome.DirPatterns) > 0 {
 		return m.Chrome.DirPatterns
 	}
@@ -52,6 +76,7 @@ func (m *monitor) sample(j *job, ccs ...*chromeController) {
 	if len(ccs) > 0 {
 		cc = ccs[0]
 	}
+	eff, _ := m.syncChromeMeta()
 	all, e := snapshotWithPatterns(m.chromePatterns())
 	if e != nil {
 		m.Problem = e.Error()
@@ -98,7 +123,7 @@ func (m *monitor) sample(j *job, ccs ...*chromeController) {
 	}
 	var chromeRes map[uint32]chromeProcessResult
 	if cc != nil {
-		chromeRes = cc.reconcile(chromeProcs, m.Chrome)
+		chromeRes = cc.reconcile(chromeProcs, eff)
 	}
 
 	stats := map[string]*group{}
@@ -112,7 +137,7 @@ func (m *monitor) sample(j *job, ccs ...*chromeController) {
 		}
 		state := "仅观察"
 		if name == appPipelineChrome {
-			if m.Chrome.Enabled {
+			if eff.Enabled {
 				if res, ok := chromeRes[p.pid]; ok {
 					if res.State != "" {
 						state = res.State

@@ -281,21 +281,22 @@ func TestChromePolicyDefaultsNormalizeValidatePatch(t *testing.T) {
 	}
 
 	def := defaultChromePolicy()
-	if !def.Enabled || def.MemoryPriority != 2 || def.CPUPriority != "below_normal" || !def.EcoQoS || def.WorkingSetMaxMiB != 0 || !def.HardWorkingSet || def.CPUPercent != 100 {
+	if !def.Enabled || def.MemoryPriority != 2 || def.CPUPriority != "below_normal" || !def.EcoQoS || def.WorkingSetMaxMiB != 0 || !def.HardWorkingSet || def.CPUPercent != 100 || def.GameModePreset != chromePresetGaming {
 		t.Fatalf("unexpected defaultChromePolicy: %+v", def)
 	}
 	if err := def.validate(); err != nil {
 		t.Fatalf("defaultChromePolicy should be valid: %v", err)
 	}
 
-	// Zero-value normalization.
+	// Zero-value normalization (also covers upgrading v0.3.0 config without gameModePreset).
 	norm := (chromePolicy{
-		DirPatterns: []string{"  ", "GFlow-CLI ", "gflow-cli", "FlowBrowser"},
+		DirPatterns:    []string{"  ", "GFlow-CLI ", "gflow-cli", "FlowBrowser"},
+		GameModePreset: "  SAVER ",
 	}).normalized()
 	if norm.Enabled {
 		t.Fatal("normalized() must preserve Enabled=false")
 	}
-	if norm.MemoryPriority != 2 || norm.CPUPriority != "below_normal" || norm.CPUPercent != 100 {
+	if norm.MemoryPriority != 2 || norm.CPUPriority != "below_normal" || norm.CPUPercent != 100 || norm.GameModePreset != chromePresetSaver {
 		t.Fatalf("normalized() defaults wrong: %+v", norm)
 	}
 	if len(norm.DirPatterns) != 2 || norm.DirPatterns[0] != "GFlow-CLI" || norm.DirPatterns[1] != "FlowBrowser" {
@@ -306,25 +307,29 @@ func TestChromePolicyDefaultsNormalizeValidatePatch(t *testing.T) {
 	}
 
 	emptyNorm := (chromePolicy{}).normalized()
-	if len(emptyNorm.DirPatterns) != 3 {
-		t.Fatalf("empty DirPatterns should fall back to defaults: %v", emptyNorm.DirPatterns)
+	if len(emptyNorm.DirPatterns) != 3 || emptyNorm.GameModePreset != chromePresetGaming {
+		t.Fatalf("empty fields should fall back to defaults: %+v", emptyNorm)
 	}
 
 	// Validation boundary checks.
 	invalid := []chromePolicy{
-		{MemoryPriority: 0, CPUPriority: "below_normal", CPUPercent: 100},
-		{MemoryPriority: 6, CPUPriority: "below_normal", CPUPercent: 100},
-		{MemoryPriority: 2, CPUPriority: "", CPUPercent: 100},
-		{MemoryPriority: 2, CPUPriority: "high", CPUPercent: 100},
-		{MemoryPriority: 2, CPUPriority: "normal", CPUPercent: 0},
-		{MemoryPriority: 2, CPUPriority: "normal", CPUPercent: -5},
-		{MemoryPriority: 2, CPUPriority: "normal", CPUPercent: 100.01},
-		{MemoryPriority: 2, CPUPriority: "normal", CPUPercent: 12.345},
-		{MemoryPriority: 2, CPUPriority: "normal", CPUPercent: math.NaN()},
-		{MemoryPriority: 2, CPUPriority: "normal", CPUPercent: math.Inf(1)},
-		{MemoryPriority: 2, CPUPriority: "normal", CPUPercent: 100, WorkingSetMaxMiB: 1},
-		{MemoryPriority: 2, CPUPriority: "normal", CPUPercent: 100, WorkingSetMaxMiB: 16},
-		{MemoryPriority: 2, CPUPriority: "normal", CPUPercent: 100, WorkingSetMaxMiB: 300000},
+		{MemoryPriority: 0, CPUPriority: "below_normal", CPUPercent: 100, GameModePreset: "gaming"},
+		{MemoryPriority: 6, CPUPriority: "below_normal", CPUPercent: 100, GameModePreset: "gaming"},
+		{MemoryPriority: 2, CPUPriority: "", CPUPercent: 100, GameModePreset: "gaming"},
+		{MemoryPriority: 2, CPUPriority: "high", CPUPercent: 100, GameModePreset: "gaming"},
+		{MemoryPriority: 2, CPUPriority: "normal", CPUPercent: 0, GameModePreset: "gaming"},
+		{MemoryPriority: 2, CPUPriority: "normal", CPUPercent: -5, GameModePreset: "gaming"},
+		{MemoryPriority: 2, CPUPriority: "normal", CPUPercent: 100.01, GameModePreset: "gaming"},
+		{MemoryPriority: 2, CPUPriority: "normal", CPUPercent: 12.345, GameModePreset: "gaming"},
+		{MemoryPriority: 2, CPUPriority: "normal", CPUPercent: math.NaN(), GameModePreset: "gaming"},
+		{MemoryPriority: 2, CPUPriority: "normal", CPUPercent: math.Inf(1), GameModePreset: "gaming"},
+		{MemoryPriority: 2, CPUPriority: "normal", CPUPercent: 100, WorkingSetMaxMiB: 1, GameModePreset: "gaming"},
+		{MemoryPriority: 2, CPUPriority: "normal", CPUPercent: 100, WorkingSetMaxMiB: 16, GameModePreset: "gaming"},
+		{MemoryPriority: 2, CPUPriority: "normal", CPUPercent: 100, WorkingSetMaxMiB: 300000, GameModePreset: "gaming"},
+		{MemoryPriority: 2, CPUPriority: "normal", CPUPercent: 100, GameModePreset: ""},
+		{MemoryPriority: 2, CPUPriority: "normal", CPUPercent: 100, GameModePreset: "balanced"},
+		{MemoryPriority: 2, CPUPriority: "normal", CPUPercent: 100, GameModePreset: "off"},
+		{MemoryPriority: 2, CPUPriority: "normal", CPUPercent: 100, GameModePreset: "invalid"},
 	}
 	for i, p := range invalid {
 		if err := p.validate(); err == nil {
@@ -333,9 +338,9 @@ func TestChromePolicyDefaultsNormalizeValidatePatch(t *testing.T) {
 	}
 
 	valid := []chromePolicy{
-		{MemoryPriority: 1, CPUPriority: "idle", CPUPercent: 0.01, WorkingSetMaxMiB: 32},
-		{MemoryPriority: 5, CPUPriority: "normal", CPUPercent: 12.53, WorkingSetMaxMiB: 262144},
-		{MemoryPriority: 3, CPUPriority: "below_normal", CPUPercent: 100, WorkingSetMaxMiB: 0},
+		{MemoryPriority: 1, CPUPriority: "idle", CPUPercent: 0.01, WorkingSetMaxMiB: 32, GameModePreset: "gaming"},
+		{MemoryPriority: 5, CPUPriority: "normal", CPUPercent: 12.53, WorkingSetMaxMiB: 262144, GameModePreset: "saver"},
+		{MemoryPriority: 3, CPUPriority: "below_normal", CPUPercent: 100, WorkingSetMaxMiB: 0, GameModePreset: "none"},
 	}
 	for i, p := range valid {
 		if err := p.validate(); err != nil {
@@ -350,6 +355,7 @@ func TestChromePolicyDefaultsNormalizeValidatePatch(t *testing.T) {
 	ws := uint64(512)
 	cpu25 := 25.5
 	pats := []string{" custom-dir ", "CUSTOM-DIR"}
+	gmMode := " NONE "
 	patched := def.applyPatch(chromePolicyPatch{
 		MemoryPriority:   &mem1,
 		CPUPriority:      &idle,
@@ -357,11 +363,12 @@ func TestChromePolicyDefaultsNormalizeValidatePatch(t *testing.T) {
 		WorkingSetMaxMiB: &ws,
 		CPUPercent:       &cpu25,
 		DirPatterns:      &pats,
+		GameModePreset:   &gmMode,
 	})
 	if err := patched.validate(); err != nil {
 		t.Fatalf("patched policy invalid: %v", err)
 	}
-	if !patched.Enabled || patched.MemoryPriority != 1 || patched.CPUPriority != "idle" || patched.EcoQoS || patched.WorkingSetMaxMiB != 512 || patched.CPUPercent != 25.5 || len(patched.DirPatterns) != 1 || patched.DirPatterns[0] != "custom-dir" {
+	if !patched.Enabled || patched.MemoryPriority != 1 || patched.CPUPriority != "idle" || patched.EcoQoS || patched.WorkingSetMaxMiB != 512 || patched.CPUPercent != 25.5 || len(patched.DirPatterns) != 1 || patched.DirPatterns[0] != "custom-dir" || patched.GameModePreset != "none" {
 		t.Fatalf("unexpected patched policy: %+v", patched)
 	}
 	if def.DirPatterns[0] != "gflow-cli" {
@@ -376,10 +383,147 @@ func TestChromePolicyDefaultsNormalizeValidatePatch(t *testing.T) {
 	if err := json.Unmarshal(raw, &asMap); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"enabled", "memoryPriority", "cpuPriority", "ecoQoS", "workingSetMaxMiB", "hardWorkingSet", "cpuPercent", "dirPatterns"} {
+	for _, key := range []string{"enabled", "memoryPriority", "cpuPriority", "ecoQoS", "workingSetMaxMiB", "hardWorkingSet", "cpuPercent", "dirPatterns", "gameModePreset"} {
 		if _, ok := asMap[key]; !ok {
 			t.Fatalf("missing JSON key %q in %s", key, string(raw))
 		}
+	}
+}
+
+func TestChromePresetsAndGameModeLinkage(t *testing.T) {
+	presets := chromePresets()
+	if len(presets) != 4 {
+		t.Fatalf("expected 4 presets, got %d", len(presets))
+	}
+	wantIDs := []string{chromePresetBalanced, chromePresetSaver, chromePresetGaming, chromePresetOff}
+	for i, wantID := range wantIDs {
+		if presets[i].ID != wantID {
+			t.Fatalf("preset[%d].ID = %q, want %q", i, presets[i].ID, wantID)
+		}
+	}
+	if presets[0].AutoTrim || !presets[1].AutoTrim || !presets[2].AutoTrim || presets[3].AutoTrim {
+		t.Fatalf("unexpected AutoTrim flags: %+v", presets)
+	}
+	if presets[1].WorkingSetMaxMiB != 384 || !presets[1].HardWorkingSet || presets[1].MemoryPriority != 1 || presets[1].CPUPriority != "below_normal" || presets[1].CPUPercent != 100 {
+		t.Fatalf("unexpected saver preset: %+v", presets[1])
+	}
+	if presets[2].WorkingSetMaxMiB != 256 || !presets[2].HardWorkingSet || presets[2].MemoryPriority != 1 || presets[2].CPUPriority != "idle" || presets[2].CPUPercent != 15 {
+		t.Fatalf("unexpected gaming preset: %+v", presets[2])
+	}
+	if presets[3].Enabled || presets[3].MemoryPriority != 5 || presets[3].CPUPriority != "normal" || presets[3].EcoQoS {
+		t.Fatalf("unexpected off preset: %+v", presets[3])
+	}
+
+	// Verify chromePresetSpec JSON tags.
+	specRaw, err := json.Marshal(presets[2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var specMap map[string]any
+	if err := json.Unmarshal(specRaw, &specMap); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"id", "name", "summary", "autoTrim", "enabled", "memoryPriority", "cpuPriority", "ecoQoS", "workingSetMaxMiB", "hardWorkingSet", "cpuPercent"} {
+		if _, ok := specMap[key]; !ok {
+			t.Fatalf("missing chromePresetSpec JSON key %q in %s", key, string(specRaw))
+		}
+	}
+
+	// Round-trip generate + validate + match for all 4 presets while preserving DirPatterns & GameModePreset.
+	base := chromePolicy{
+		Enabled:        true,
+		DirPatterns:    []string{"my-pipe", "gflow-cli"},
+		GameModePreset: chromePresetSaver,
+	}
+	for _, id := range []string{" balanced ", "SAVER", "Gaming", "off"} {
+		pol, spec, err := chromePresetPolicy(id, base)
+		if err != nil {
+			t.Fatalf("chromePresetPolicy(%q): %v", id, err)
+		}
+		if err := pol.validate(); err != nil {
+			t.Fatalf("preset %q policy failed validate: %v", id, err)
+		}
+		if len(pol.DirPatterns) != 2 || pol.DirPatterns[0] != "my-pipe" || pol.GameModePreset != chromePresetSaver {
+			t.Fatalf("preset %q did not preserve base DirPatterns/GameModePreset: %+v", id, pol)
+		}
+		if got := matchChromePreset(pol); got != spec.ID {
+			t.Fatalf("matchChromePreset(%q) = %q, want %q", id, got, spec.ID)
+		}
+	}
+	if _, _, err := chromePresetPolicy("turbo", base); err == nil {
+		t.Fatal("expected error for unknown preset id")
+	}
+
+	// matchChromePreset edge cases.
+	balSoftWS := defaultChromePolicy()
+	balSoftWS.HardWorkingSet = false // WorkingSetMaxMiB==0, so HardWorkingSet should not break balanced match.
+	if got := matchChromePreset(balSoftWS); got != chromePresetBalanced {
+		t.Fatalf("balanced with HardWorkingSet=false matched %q, want %q", got, chromePresetBalanced)
+	}
+	saverSoftWS, _, _ := chromePresetPolicy(chromePresetSaver, base)
+	saverSoftWS.HardWorkingSet = false // WorkingSetMaxMiB>0, so soft WS must be custom.
+	if got := matchChromePreset(saverSoftWS); got != chromePresetCustom {
+		t.Fatalf("saver with HardWorkingSet=false matched %q, want %q", got, chromePresetCustom)
+	}
+	disabledSaver, _, _ := chromePresetPolicy(chromePresetSaver, base)
+	disabledSaver.Enabled = false
+	if got := matchChromePreset(disabledSaver); got != chromePresetOff {
+		t.Fatalf("disabled policy matched %q, want %q", got, chromePresetOff)
+	}
+	customPol := defaultChromePolicy()
+	customPol.CPUPercent = 20
+	if got := matchChromePreset(customPol); got != chromePresetCustom {
+		t.Fatalf("custom CPU policy matched %q, want %q", got, chromePresetCustom)
+	}
+
+	// Smooth v0.3.0 config upgrade (JSON without gameModePreset).
+	var legacy chromePolicy
+	if err := json.Unmarshal([]byte(`{"enabled":true,"memoryPriority":2,"cpuPriority":"below_normal","ecoQoS":true,"workingSetMaxMiB":0,"hardWorkingSet":true,"cpuPercent":100}`), &legacy); err != nil {
+		t.Fatal(err)
+	}
+	upgraded := legacy.normalized()
+	if upgraded.GameModePreset != chromePresetGaming || upgraded.validate() != nil || matchChromePreset(upgraded) != chromePresetBalanced {
+		t.Fatalf("legacy v0.3.0 upgrade unexpected: %+v", upgraded)
+	}
+
+	// effectiveChromePolicy game mode linkage and restore.
+	savedBalanced := defaultChromePolicy()
+	savedBalanced.DirPatterns = []string{"custom-gflow"}
+	if eff, overridden := effectiveChromePolicy(savedBalanced, false); overridden || matchChromePreset(eff) != chromePresetBalanced {
+		t.Fatalf("gaming=false should keep saved balanced: eff=%+v overridden=%v", eff, overridden)
+	}
+	effGaming, overridden := effectiveChromePolicy(savedBalanced, true)
+	if !overridden || matchChromePreset(effGaming) != chromePresetGaming || effGaming.CPUPercent != 15 || effGaming.WorkingSetMaxMiB != 256 || len(effGaming.DirPatterns) != 1 || effGaming.DirPatterns[0] != "custom-gflow" {
+		t.Fatalf("gaming=true should override to gaming preset: eff=%+v overridden=%v", effGaming, overridden)
+	}
+
+	// Saver linkage.
+	savedSaverLink := savedBalanced
+	savedSaverLink.GameModePreset = chromePresetSaver
+	effSaver, overridden := effectiveChromePolicy(savedSaverLink, true)
+	if !overridden || matchChromePreset(effSaver) != chromePresetSaver || effSaver.WorkingSetMaxMiB != 384 {
+		t.Fatalf("gaming=true with saver linkage unexpected: eff=%+v overridden=%v", effSaver, overridden)
+	}
+
+	// Disabled everyday mode ("off") still engages gaming linkage when gaming=true, then returns to "off" when gaming=false.
+	savedOff, _, _ := chromePresetPolicy(chromePresetOff, defaultChromePolicy())
+	if eff, overridden := effectiveChromePolicy(savedOff, true); !overridden || !eff.Enabled || matchChromePreset(eff) != chromePresetGaming {
+		t.Fatalf("saved off + gaming=true should engage gaming preset: eff=%+v overridden=%v", eff, overridden)
+	}
+	if eff, overridden := effectiveChromePolicy(savedOff, false); overridden || eff.Enabled || matchChromePreset(eff) != chromePresetOff {
+		t.Fatalf("saved off + gaming=false should restore off: eff=%+v overridden=%v", eff, overridden)
+	}
+
+	// Linkage disabled ("none") or empty GameModePreset does not override.
+	savedNone := savedBalanced
+	savedNone.GameModePreset = "none"
+	if eff, overridden := effectiveChromePolicy(savedNone, true); overridden || matchChromePreset(eff) != chromePresetBalanced {
+		t.Fatalf("GameModePreset=none must not override: eff=%+v overridden=%v", eff, overridden)
+	}
+	savedEmpty := savedBalanced
+	savedEmpty.GameModePreset = ""
+	if eff, overridden := effectiveChromePolicy(savedEmpty, true); overridden || matchChromePreset(eff) != chromePresetBalanced {
+		t.Fatalf("empty GameModePreset must not override: eff=%+v overridden=%v", eff, overridden)
 	}
 }
 
